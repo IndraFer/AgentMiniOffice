@@ -7,9 +7,13 @@ import sys
 import tempfile
 import time
 import unittest
+from email.message import Message
+from importlib import import_module
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 from hermes_plugin_test import ROOT, Host, plugin, until
 
@@ -46,6 +50,77 @@ def process(role):
 
 
 class Daemons(unittest.TestCase):
+    def test_writer_outage_diagnostics_and_terminal_denial(self):
+        daemon = import_module("amo_hermes.daemon")
+        transport = import_module("amo_hermes.panel")
+        origin = "http://127.0.0.1:3000"
+        token = "amo_producer_" + "x" * 43
+        agent = transport.uid()
+        private = "never-log-this-private-value"
+        with tempfile.TemporaryDirectory() as temp:
+            panel = transport.Panel(origin, token, "Fixture", lifecycle="daemon")
+            writer = daemon.GatewayWriter(daemon.Mailbox(Path(temp), origin, token), panel)
+            clock = 0
+            beats, enrollments, resumes = [], [], []
+            http_attempts = 0
+
+            def wait(delay):
+                nonlocal clock
+                clock += delay
+                if clock > 240:
+                    self.fail("writer did not terminate after both resume proofs were denied")
+
+            def request(req, timeout):
+                nonlocal http_attempts
+                route = req.full_url.rsplit("/", 1)[-1]
+                if route == "sessions":
+                    enrollments.append(req)
+                    return BytesIO(
+                        json.dumps(
+                            {
+                                "agent_id": agent,
+                                "last_seq": 0,
+                                "expires_at": "2099-01-01T00:00:00Z",
+                            }
+                        ).encode()
+                    )
+                if route == "heartbeat":
+                    if beats and clock < 200:
+                        http_attempts += 1
+                        if http_attempts == 1:
+                            raise HTTPError(req.full_url, 503, private, Message(), BytesIO())
+                        raise URLError(TimeoutError(private))
+                    beats.append(clock)
+                    if len(beats) == 2:
+                        panel.renew = 0  # make the next cycle renew the saved visit
+                    return BytesIO(b"{}")
+                self.assertEqual(route, "resume")
+                resumes.append(req)
+                raise HTTPError(req.full_url, 401, private, Message(), BytesIO())
+
+            with (
+                patch.object(panel.http, "open", request),
+                patch("amo_hermes.daemon.time.monotonic", lambda: clock),
+                patch.object(writer.stopped, "wait", wait),
+                self.assertLogs("amo_hermes.daemon", level="INFO") as captured,
+            ):
+                writer.run()
+
+            logs = "\n".join(captured.output)
+            self.assertEqual(len(beats), 2)
+            self.assertEqual(len(enrollments), 1)
+            self.assertEqual(len(resumes), 2)
+            self.assertIn("heartbeat: HTTP 503", logs)
+            self.assertEqual(logs.count("Office request failed"), 1)
+            self.assertEqual(logs.count("No successful office heartbeat"), 1)
+            self.assertRegex(logs, r"No successful office heartbeat for 18[0-5]s\b")
+            self.assertIn("heartbeat: timeout", logs)
+            self.assertIn("Office heartbeat recovered", logs)
+            self.assertIn("resume: HTTP 401", logs)
+            self.assertIn("both writer proofs rejected", logs)
+            for value in [token, private, agent, origin, panel.writer]:
+                self.assertNotIn(value, logs)
+
     def test_separate_gateways_workers_and_restart(self):
         office = subprocess.Popen(
             ["bun", "tests/hermes-office.fixture.ts"],

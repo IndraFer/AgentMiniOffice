@@ -106,12 +106,26 @@ class RefuseRedirect(HTTPRedirectHandler):
 
 
 class Denied(Exception):
-    def __init__(self, code):
+    def __init__(self, code, operation="request"):
         self.code = code
+        self.operation = operation
+        self.resume_attempt: int | None = None
 
 
 class Offline(Exception):
-    pass
+    def __init__(self, operation="request", reason="network error"):
+        self.operation = operation
+        self.reason = reason
+
+
+def request_operation(path):
+    # Emit only fixed labels, never the route itself (it can contain agent or task IDs).
+    if path.startswith("/agents/") and "/inbox" in path:
+        return "inbox"
+    tail = path.rsplit("/", 1)[-1]
+    if tail in ("enroll", "resume", "project", "heartbeat", "events"):
+        return tail
+    return "open session" if path == "/machine/sessions" else "request"
 
 
 class Panel:
@@ -151,11 +165,14 @@ class Panel:
                 return json.loads(response.read(262145) or b"{}")
         except HTTPError as error:
             error.close()
+            operation = request_operation(path)
             if error.code not in (408, 429) and error.code < 500:
-                raise Denied(error.code) from None
-        except (OSError, URLError):
-            pass
-        raise Offline()
+                raise Denied(error.code, operation) from None
+            raise Offline(operation, f"HTTP {error.code}") from None
+        except (OSError, URLError) as error:
+            cause = error.reason if isinstance(error, URLError) else error
+            reason = "timeout" if isinstance(cause, TimeoutError) else "network error"
+            raise Offline(request_operation(path), reason) from None
 
     def connect(self):
         if not self.enrolled:

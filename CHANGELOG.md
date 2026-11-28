@@ -5,6 +5,12 @@ project and its Hermes connector follow the [versioning policy](CONTRIBUTING.md#
 
 ## [Unreleased]
 
+## [Hermes 0.4.1] - 2026-11-28
+
+### Fixed
+
+- The daemon writer logs the first failed request, warns once after three minutes without a successful heartbeat, and logs recovery. Terminal resume denial identifies the operation and HTTP status without logging credentials or opening a replacement visit. Retry and enrollment behavior are unchanged.
+
 ## [0.3.8] - 2026-11-21
 
 ### Fixed

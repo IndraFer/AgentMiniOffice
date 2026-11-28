@@ -16,6 +16,7 @@ from .panel import Denied, Offline, Panel, uid
 
 LOG = logging.getLogger(__name__)
 MAX_QUEUE = 512
+HEARTBEAT_WARNING_SECONDS = 180
 
 
 def digest(*parts):
@@ -277,6 +278,7 @@ class GatewayWriter:
                     )
                 except Denied as error:
                     if error.code != 401 or attempt:
+                        error.resume_attempt = attempt + 1
                         raise
                     proof["writer"] = proof.pop("next")
                     save()
@@ -299,8 +301,12 @@ class GatewayWriter:
                 return
             with closing(self.box.open()) as db:
                 heartbeat = 0
+                last_heartbeat = time.monotonic()
                 last_state = None
                 delay = 0.25
+                failures = 0
+                last_failure = "none"
+                warned = False
                 while not self.stopped.is_set():
                     try:
                         if time.time() >= self.panel.renew:
@@ -319,13 +325,46 @@ class GatewayWriter:
                                 state = "working"
                         if time.monotonic() >= heartbeat or state != last_state:
                             self.panel.heartbeat(state)
+                            now = time.monotonic()
+                            if failures or warned:
+                                LOG.info(
+                                    "Office heartbeat recovered after %.0fs without a successful heartbeat (%d request failures).",
+                                    now - last_heartbeat, failures,
+                                )
+                            last_heartbeat = now
                             last_state = state
-                            heartbeat = time.monotonic() + 15
+                            heartbeat = now + 15
+                            failures = 0
+                            last_failure = "none"
+                            warned = False
                         delay = 0.25
-                        self.stopped.wait(0 if batch else 0.25)
-                    except Offline:
-                        self.stopped.wait(delay)
+                        wait = 0 if batch else delay
+                    except Offline as error:
+                        failures += 1
+                        last_failure = f"{error.operation}: {error.reason}"
+                        if failures == 1:
+                            LOG.warning("Office request failed (%s); retrying.", last_failure)
+                        wait = delay
                         delay = min(5, 2 * delay)
+                    elapsed = time.monotonic() - last_heartbeat
+                    if not warned and elapsed >= HEARTBEAT_WARNING_SECONDS:
+                        warned = True
+                        LOG.warning(
+                            "No successful office heartbeat for %.0fs (%d request failures; last failure: %s); writer is still retrying.",
+                            elapsed, failures, last_failure,
+                        )
+                    self.stopped.wait(wait)
+        except Denied as error:
+            self.stopped.set()
+            detail = (
+                "; both writer proofs rejected"
+                if error.code == 401 and error.resume_attempt == 2
+                else ""
+            )
+            LOG.warning(
+                "Daemon office writer stopped (%s: HTTP %d%s); check the visit and credential in Office Access before restarting. No replacement visit was opened automatically.",
+                error.operation, error.code, detail,
+            )
         except Exception as error:
             self.stopped.set()
             LOG.warning(
