@@ -9,6 +9,9 @@
 //   - every string from the server becomes a text node, never markup
 //   - no full page reloads for sign in, sign out, or creating things. Use toasts for feedback.
 
+import { avatarPanel } from "./avatar-panel.js";
+
+import { embedControls } from "./embed-controls.js";
 import {
   agentActivityOrder,
   BOARD_STATIONS,
@@ -18,9 +21,6 @@ import {
   sceneEntities,
   stationActivity,
 } from "./office-activity.js";
-
-import { embedControls } from './embed-controls.js';
-import { avatarPanel } from './avatar-panel.js';
 import { confirmAction, workspaceAccessPage } from "./workspace-access.js";
 
 const ROOM_LABEL = {
@@ -56,6 +56,10 @@ const nodes = {
   officeStats: document.getElementById("officeStats"),
   rooms: document.getElementById("rooms"),
   detail: document.getElementById("detail"),
+  detailAgents: document.getElementById("detailAgents"),
+  officeCommand: document.getElementById("officeCommand"),
+  kanbanSheet: document.getElementById("kanbanSheet"),
+  kanbanSheetBody: document.getElementById("kanbanSheetBody"),
   statusLine: document.getElementById("statusLine"),
 };
 
@@ -111,33 +115,41 @@ function clock(iso) {
 }
 
 function fieldCaption(label, input) {
-  return h('span', {}, label, input.required ? h('span', { class: 'required-mark', 'aria-hidden': 'true' }, ' *') : null);
+  return h(
+    "span",
+    {},
+    label,
+    input.required ? h("span", { class: "required-mark", "aria-hidden": "true" }, " *") : null,
+  );
 }
 
 let fieldId = 0;
 function field(label, input, hint) {
   if (!input.id) input.id = `field-${++fieldId}`;
-  if (hint) input.setAttribute('aria-describedby', `${input.id}-hint`);
-  return h('div', { class: 'field' },
-    h('label', { for: input.id }, fieldCaption(label, input)),
-    input.type === 'password' ? passwordControl(input) : input,
-    hint ? h('small', { id: `${input.id}-hint` }, hint) : null);
+  if (hint) input.setAttribute("aria-describedby", `${input.id}-hint`);
+  return h(
+    "div",
+    { class: "field" },
+    h("label", { for: input.id }, fieldCaption(label, input)),
+    input.type === "password" ? passwordControl(input) : input,
+    hint ? h("small", { id: `${input.id}-hint` }, hint) : null,
+  );
 }
 
 function passwordControl(input) {
-  const toggle = h('button', { type: 'button', class: 'password-eye', 'aria-controls': input.id });
+  const toggle = h("button", { type: "button", class: "password-eye", "aria-controls": input.id });
   function render() {
-    const masked = input.type === 'password';
-    toggle.title = masked ? 'Show password' : 'Hide password';
-    toggle.setAttribute('aria-label', toggle.title);
-    toggle.replaceChildren(icon(masked ? 'eyeOff' : 'eye', 18));
+    const masked = input.type === "password";
+    toggle.title = masked ? "Show password" : "Hide password";
+    toggle.setAttribute("aria-label", toggle.title);
+    toggle.replaceChildren(icon(masked ? "eyeOff" : "eye", 18));
   }
-  toggle.addEventListener('click', () => {
-    input.type = input.type === 'password' ? 'text' : 'password';
+  toggle.addEventListener("click", () => {
+    input.type = input.type === "password" ? "text" : "password";
     render();
   });
   render();
-  return h('div', { class: 'password-control' }, input, toggle);
+  return h("div", { class: "password-control" }, input, toggle);
 }
 
 function textInput(attrs) {
@@ -165,8 +177,18 @@ const SVG_NS = "http://www.w3.org/2000/svg";
  * Strokes use currentColor, so colour comes from CSS.
  */
 const ICONS = {
-  eye: [['path', { d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z' }], ['circle', { cx: 12, cy: 12, r: 3 }]],
-  eyeOff: [['path', { d: 'M3 3l18 18M9 5.5a11 11 0 0 1 3-.5c6.5 0 10 7 10 7a19 19 0 0 1-3 4M6 7a20 20 0 0 0-4 5s3.5 7 10 7a12 12 0 0 0 5-1M9 10a3 3 0 0 0 4 5' }]],
+  eye: [
+    ["path", { d: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" }],
+    ["circle", { cx: 12, cy: 12, r: 3 }],
+  ],
+  eyeOff: [
+    [
+      "path",
+      {
+        d: "M3 3l18 18M9 5.5a11 11 0 0 1 3-.5c6.5 0 10 7 10 7a19 19 0 0 1-3 4M6 7a20 20 0 0 0-4 5s3.5 7 10 7a12 12 0 0 0 5-1M9 10a3 3 0 0 0 4 5",
+      },
+    ],
+  ],
   grid: [
     ["rect", { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }],
     ["rect", { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }],
@@ -868,6 +890,7 @@ function dashboardShell(page) {
       class: "btn btn-quiet btn-sm",
       type: "button",
       onclick: async () => {
+        stopTasksPoll();
         await api("/api/v1/auth/logout", { method: "POST" });
         toast("Signed out.", "info");
         dash.me = null;
@@ -1183,9 +1206,66 @@ function sharingControls(office) {
       h("option", { value: days, selected: days === 7 }, `${days} Day${days === 1 ? "" : "s"}`),
     ),
   );
-  const consent = h('input', { type: 'checkbox', name: 'share_consent', required: true });
+  const consent = h("input", { type: "checkbox", name: "share_consent", required: true });
   const status = h("p", { class: "share-status small", role: "status" });
   const revealSlot = h("div", {});
+  const shareListSlot = h("div", { class: "stack" });
+  async function loadShareLinks() {
+    const res = await api(officeUrlFor(office, "/share")).catch(() => ({ ok: false }));
+    if (!res.ok) return;
+    const links = res.data?.links ?? [];
+    if (!links.length) {
+      shareListSlot.replaceChildren();
+      return;
+    }
+    shareListSlot.replaceChildren(
+      h("h4", { class: "small" }, `Active Share Links (${links.length})`),
+      h(
+        "ul",
+        { class: "share-list" },
+        ...links.map((item) =>
+          h(
+            "li",
+            { class: "share-item" },
+            h(
+              "div",
+              { class: "stack" },
+              h("strong", { class: "small" }, item.label || "Office view"),
+              h(
+                "span",
+                { class: "tiny muted" },
+                item.expires_at
+                  ? `Expires ${new Date(item.expires_at).toLocaleDateString()}`
+                  : "No expiration",
+              ),
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-quiet btn-sm",
+                onclick: async () => {
+                  const del = await api(
+                    officeUrlFor(office, `/share/${encodeURIComponent(item.id)}`),
+                    {
+                      method: "DELETE",
+                    },
+                  );
+                  if (del.ok) {
+                    toast("Share link revoked.");
+                    void loadShareLinks();
+                  } else {
+                    toast(errorMessage(del, "Could not revoke link."), "error");
+                  }
+                },
+              },
+              "Revoke",
+            ),
+          ),
+        ),
+      ),
+    );
+  }
   const button = submitButton("Create Read-Only Link", "link");
   const form = h(
     "form",
@@ -1215,6 +1295,7 @@ function sharingControls(office) {
           form.hidden = true;
           revealSlot.setAttribute("tabindex", "-1");
           revealSlot.focus();
+          void loadShareLinks();
         } catch {
           status.textContent =
             "Could not confirm link creation. Check your connection. Retrying may create another link.";
@@ -1224,7 +1305,7 @@ function sharingControls(office) {
     h(
       "p",
       { class: "guide-warning small" },
-      "Read-only does not mean redacted. Host and project names, task/run titles, and activity may be visible. Link listing and revocation are not available in this dashboard yet.",
+      "Read-only does not mean redacted. Host and project names, task/run titles, and activity may be visible.",
     ),
     field("Link Label", label),
     field("Expires After", duration),
@@ -1232,18 +1313,38 @@ function sharingControls(office) {
       "label",
       { class: "consent" },
       consent,
-      fieldCaption('I understand that anyone with this link can read office information.', consent),
+      fieldCaption("I understand that anyone with this link can read office information.", consent),
     ),
     button,
   );
   const url = `${location.origin}/${encodeURIComponent(office.slug)}`;
-  const publicLink = h('div', {class:'stack'}, h('a', {href:url}, url),
-    h('button', {type:'button', class:'btn btn-quiet btn-sm', onclick:async () => {
-      try { await navigator.clipboard.writeText(url); status.textContent='Office link copied.'; }
-      catch { status.textContent='Copy failed. Select the office URL and copy it manually.'; }
-    }}, 'Copy link'));
-  const toggle = h('input', {type:'checkbox', role:'switch', 'aria-describedby':'public-view-description'});
-  const embed = embedControls(h,office.slug);
+  const publicLink = h(
+    "div",
+    { class: "stack" },
+    h("a", { href: url }, url),
+    h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-quiet btn-sm",
+        onclick: async () => {
+          try {
+            await navigator.clipboard.writeText(url);
+            status.textContent = "Office link copied.";
+          } catch {
+            status.textContent = "Copy failed. Select the office URL and copy it manually.";
+          }
+        },
+      },
+      "Copy link",
+    ),
+  );
+  const toggle = h("input", {
+    type: "checkbox",
+    role: "switch",
+    "aria-describedby": "public-view-description",
+  });
+  const embed = embedControls(h, office.slug);
   function displayMode() {
     embed.enable(office.public_view);
     toggle.checked = office.public_view;
@@ -1252,23 +1353,56 @@ function sharingControls(office) {
     revealSlot.replaceChildren();
   }
   displayMode();
-  toggle.addEventListener('change', async () => {
+  toggle.addEventListener("change", async () => {
     toggle.disabled = true;
     try {
-      const result = await api(officeUrlFor(office,'/public-view'), {method:'PUT',body:{enabled:toggle.checked}});
+      const result = await api(officeUrlFor(office, "/public-view"), {
+        method: "PUT",
+        body: { enabled: toggle.checked },
+      });
       if (!result.ok) throw Error();
       office.public_view = result.data.public_view;
       displayMode();
-      status.textContent = office.public_view ? 'Public View is on.' : 'Public View is off. Existing private links still work.';
-    } catch { toggle.checked=office.public_view; status.textContent='Could not confirm the change. Refresh the overview to check its status.'; }
-    finally { toggle.disabled=false; }
+      status.textContent = office.public_view
+        ? "Public View is on."
+        : "Public View is off. Existing private links still work.";
+    } catch {
+      toggle.checked = office.public_view;
+      status.textContent =
+        "Could not confirm the change. Refresh the overview to check its status.";
+    } finally {
+      toggle.disabled = false;
+    }
   });
-  const share = h('details', {class:'guide-topic'}, h('summary', {}, 'Share Office'),
-    h('div', {class:'guide-topic-body'},
-      office.role === 'owner' ? h('label', {class:'public-view-switch'}, 'Public View',
-        toggle, h('span', {class:'switch-track', 'aria-hidden':'true'})) : null,
-      h('p', {id:'public-view-description',class:'small muted'}, 'When Public View is on, anyone with the office URL can see live activity and task information without signing in. They cannot make changes. Turn it off to require a member login or private share link.'),
-      publicLink, form, status, revealSlot));
+  const share = h(
+    "details",
+    { class: "guide-topic" },
+    h("summary", {}, "Share Office"),
+    h(
+      "div",
+      { class: "guide-topic-body" },
+      office.role === "owner"
+        ? h(
+            "label",
+            { class: "public-view-switch" },
+            "Public View",
+            toggle,
+            h("span", { class: "switch-track", "aria-hidden": "true" }),
+          )
+        : null,
+      h(
+        "p",
+        { id: "public-view-description", class: "small muted" },
+        "When Public View is on, anyone with the office URL can see live activity and task information without signing in. They cannot make changes. Turn it off to require a member login or private share link.",
+      ),
+      publicLink,
+      form,
+      status,
+      revealSlot,
+      shareListSlot,
+    ),
+  );
+  void loadShareLinks();
   return [share, embed.element];
 }
 
@@ -1505,16 +1639,23 @@ function workerInspector(office) {
       icon("x", 16),
     );
     const locate = h(
-        "a",
-        {
-          class: "btn btn-quiet btn-sm",
-          href: `/${encodeURIComponent(office.slug)}?agent=${encodeURIComponent(agent.id)}`,
-        },
-        icon("external", 15),
-        "Locate in Office",
+      "a",
+      {
+        class: "btn btn-quiet btn-sm",
+        href: `/${encodeURIComponent(office.slug)}?agent=${encodeURIComponent(agent.id)}`,
+      },
+      icon("external", 15),
+      "Locate in Office",
     );
-    panel.replaceChildren(h('header',{class:'inspector-head'},
-      h('div',{},h('h3',{},agent.name),status), h('div',{class:'agent-row-actions'},locate,close)),content);
+    panel.replaceChildren(
+      h(
+        "header",
+        { class: "inspector-head" },
+        h("div", {}, h("h3", {}, agent.name), status),
+        h("div", { class: "agent-row-actions" }, locate, close),
+      ),
+      content,
+    );
     panel.hidden = false;
     panel.focus();
     try {
@@ -1527,11 +1668,16 @@ function workerInspector(office) {
         return;
       }
       status.textContent = `Office snapshot at ${clock(result.data.server_time)} · Agent ID: ${agent.id}`;
-      const appearance = avatarPanel(h, worker, office.role === 'owner', async variation => {
-        const update = await api(officeUrlFor(office, `/agents/${encodeURIComponent(worker.id)}/appearance`), {
-          method: 'PUT', body: { variation },
-        });
-        if (!update.ok) throw Error(errorMessage(update,'Could not save appearance. Please try again.'));
+      const appearance = avatarPanel(h, worker, office.role === "owner", async (variation) => {
+        const update = await api(
+          officeUrlFor(office, `/agents/${encodeURIComponent(worker.id)}/appearance`),
+          {
+            method: "PUT",
+            body: { variation },
+          },
+        );
+        if (!update.ok)
+          throw Error(errorMessage(update, "Could not save appearance. Please try again."));
       });
       content.replaceChildren(appearance, agentBody(worker, result.data.agents, true));
     } catch {
@@ -1543,10 +1689,13 @@ function workerInspector(office) {
     restore(body) {
       if (!selected) return;
       const next = body.querySelector(`[data-inspect="${CSS.escape(selected.dataset.inspect)}"]`);
-      if (!next) { collapse(); return; }
+      if (!next) {
+        collapse();
+        return;
+      }
       selected = next;
-      next.setAttribute('aria-expanded','true');
-      next.closest('tr').after(detailRow);
+      next.setAttribute("aria-expanded", "true");
+      next.closest("tr").after(detailRow);
     },
     button: (agent) =>
       h(
@@ -1554,7 +1703,7 @@ function workerInspector(office) {
         {
           type: "button",
           class: "btn btn-quiet btn-sm",
-          'data-inspect': agent.id,
+          "data-inspect": agent.id,
           "aria-label": `View Details: ${agent.name}`,
           "aria-expanded": "false",
           onclick: (e) => open(agent, e.currentTarget),
@@ -1565,15 +1714,15 @@ function workerInspector(office) {
 }
 
 function harnessLabel(kind) {
-  return kind === 'pi' ? 'Pi' : kind || 'Not reported';
+  return kind === "pi" ? "Pi" : kind || "Not reported";
 }
 
 function metadataLabel(value) {
-  if (!value) return 'Not reported';
-  if (value === 'sdk') return 'SDK';
-  if (value === 'builtin') return 'Built-in';
-  if (value === 'builtin-extension') return 'Built-in extension';
-  return value[0].toUpperCase() + value.slice(1).replaceAll('_', ' ');
+  if (!value) return "Not reported";
+  if (value === "sdk") return "SDK";
+  if (value === "builtin") return "Built-in";
+  if (value === "builtin-extension") return "Built-in extension";
+  return value[0].toUpperCase() + value.slice(1).replaceAll("_", " ");
 }
 
 function agentRow(agent, inspector, onDelete) {
@@ -1586,15 +1735,32 @@ function agentRow(agent, inspector, onDelete) {
       h("strong", {}, agent.name),
       h("code", { class: "agent-id" }, agent.id),
     ),
-    h("td", {}, STATE_LABEL[agent.state] ?? 'Not reported'),
+    h("td", {}, STATE_LABEL[agent.state] ?? "Not reported"),
     h("td", { class: "muted" }, harnessLabel(agent.kind)),
     h("td", { class: "muted" }, agent.project ?? "Unassigned"),
     h("td", {}, agent.can_receive_tasks ? "Allowed" : "Not granted"),
     h("td", {}, String(agent.pending_tasks ?? 0)),
-    h("td", {}, h('div', {class:'agent-row-actions'}, inspector.button(agent), agent.state === 'offline' && onDelete ? h('button', {
-      type:'button', class:'btn btn-quiet btn-sm', 'aria-label':`Delete offline session: ${agent.name}`,
-      onclick: () => onDelete(agent),
-    }, 'Delete') : null)),
+    h(
+      "td",
+      {},
+      h(
+        "div",
+        { class: "agent-row-actions" },
+        inspector.button(agent),
+        agent.state === "offline" && onDelete
+          ? h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-quiet btn-sm",
+                "aria-label": `Delete offline session: ${agent.name}`,
+                onclick: () => onDelete(agent),
+              },
+              "Delete",
+            )
+          : null,
+      ),
+    ),
   );
 }
 
@@ -1610,38 +1776,58 @@ function agentsPage() {
 
   const body = h("tbody", {});
   const inspector = workerInspector(office);
-  let previous, loading = false;
+  let previous,
+    loading = false;
   async function refresh() {
     if (loading) return;
     loading = true;
     try {
-      const result = await api('/api/v1/offices');
+      const result = await api("/api/v1/offices");
       if (!body.isConnected) return;
-      const current = result.ok && result.data.offices.find(o => o.slug === office.slug);
-      if (!current) { status.textContent = 'Could not refresh visitors.'; return; }
+      const current = result.ok && result.data.offices.find((o) => o.slug === office.slug);
+      if (!current) {
+        status.textContent = "Could not refresh visitors.";
+        return;
+      }
       dash.office = current;
       fillRows(current.agents, current.role);
       status.textContent = `Updated ${clock(new Date().toISOString())}`;
-    } catch { status.textContent = 'Could not refresh visitors.'; }
-    finally { loading = false; }
+    } catch {
+      status.textContent = "Could not refresh visitors.";
+    } finally {
+      loading = false;
+    }
   }
   async function remove(agent) {
-    if (!await confirmAction(h,table,'Delete offline session?', `Deleting “${agent.name}” removes its tasks and activity. If this is the connector’s last session, its credential will also be revoked. This cannot be undone.`, 'Delete session')) return;
+    if (
+      !(await confirmAction(
+        h,
+        table,
+        "Delete offline session?",
+        `Deleting “${agent.name}” removes its tasks and activity. If this is the connector’s last session, its credential will also be revoked. This cannot be undone.`,
+        "Delete session",
+      ))
+    )
+      return;
     try {
-      const result = await api(officeUrlFor(office, `/agents/${encodeURIComponent(agent.id)}`), {method:'DELETE'});
-      if (result.ok) toast('Offline session deleted.');
-      else toast(errorMessage(result,'Could not delete the session.'),'error');
-    } catch { toast('Could not delete the session.','error'); }
+      const result = await api(officeUrlFor(office, `/agents/${encodeURIComponent(agent.id)}`), {
+        method: "DELETE",
+      });
+      if (result.ok) toast("Offline session deleted.");
+      else toast(errorMessage(result, "Could not delete the session."), "error");
+    } catch {
+      toast("Could not delete the session.", "error");
+    }
     await refresh();
   }
-  const status = h('small',{class:'muted'},'Refreshing visitors…');
+  const status = h("small", { class: "muted" }, "Refreshing visitors…");
   function fillRows(list, role) {
-    const key = JSON.stringify([role,list]);
+    const key = JSON.stringify([role, list]);
     if (key === previous) return;
     previous = key;
     body.replaceChildren(
       ...(list.length
-        ? list.map((agent) => agentRow(agent, inspector, role === 'owner' ? remove : null))
+        ? list.map((agent) => agentRow(agent, inspector, role === "owner" ? remove : null))
         : [
             h(
               "tr",
@@ -1658,7 +1844,9 @@ function agentsPage() {
   }
   fillRows(office.agents ?? [], office.role);
   void refresh();
-  tasksPoll = setInterval(() => { if (!document.hidden) void refresh(); }, 5000);
+  tasksPoll = setInterval(() => {
+    if (!document.hidden) void refresh();
+  }, 5000);
 
   const table = h(
     "div",
@@ -1672,9 +1860,15 @@ function agentsPage() {
         h(
           "tr",
           {},
-          ...["Name / Agent ID", "Status", "Harness", "Project", "Task Inbox", "Pending Tasks", "Actions"].map((label) =>
-            h("th", {}, label),
-          ),
+          ...[
+            "Name / Agent ID",
+            "Status",
+            "Harness",
+            "Project",
+            "Task Inbox",
+            "Pending Tasks",
+            "Actions",
+          ].map((label) => h("th", {}, label)),
         ),
       ),
       body,
@@ -1691,11 +1885,7 @@ function agentsPage() {
         "div",
         {},
         h("h1", {}, "Agents"),
-        h(
-          "p",
-          {},
-          "Current visitors appear here after connecting through Workspace Access.",
-        ),
+        h("p", {}, "Current visitors appear here after connecting through Workspace Access."),
       ),
       sectionButton("About Credentials", "integrations", "link"),
     ),
@@ -1771,24 +1961,75 @@ function integrationsPage() {
           "Install the Pi or Hermes connector, give another engine the public guide, or build a REST sender. Read the examples here before downloading them.",
         ),
       ),
-      h('nav', {class:'integration-doc-links', 'aria-label':'Integration paths'},
-        ...[['','Public Integrations Guide'],['#pi','Install for Pi'],['#hermes','Install for Hermes'],['#handoff','Instructions for another engine'],['#headers','Build a connector']]
-          .map(([anchor,label]) => h('a',{class:'btn btn-quiet',href:`/guides/integrations.html${anchor}`},label))),
+      h(
+        "nav",
+        { class: "integration-doc-links", "aria-label": "Integration paths" },
+        ...[
+          ["", "Public Integrations Guide"],
+          ["#pi", "Install for Pi"],
+          ["#hermes", "Install for Hermes"],
+          ["#handoff", "Instructions for another engine"],
+          ["#headers", "Build a connector"],
+        ].map(([anchor, label]) =>
+          h("a", { class: "btn btn-quiet", href: `/guides/integrations.html${anchor}` }, label),
+        ),
+      ),
     ),
-    h("section", { class: "card guide-public" },
+    h(
+      "section",
+      { class: "card guide-public" },
       h("h2", {}, "Send an Office Action"),
-      h("p", {}, "After opening a visit and sending heartbeat 1, POST this shape to /api/v1/agents/{agent_id}/events with the visit writer. Generate a new UUIDv7 per observation; keep the original ID and sequence on retry."),
-      codeBlock(JSON.stringify({ events: [{ event_id: "019e0000-0001-7000-8000-000000000001", seq: 2, type: "note", data: { action: "lookup_file" } }] }, null, 2)),
-      h("div", { class: "dashboard-actions" },
+      h(
+        "p",
+        {},
+        "After opening a visit and sending heartbeat 1, POST this shape to /api/v1/agents/{agent_id}/events with the visit writer. Generate a new UUIDv7 per observation; keep the original ID and sequence on retry.",
+      ),
+      codeBlock(
+        JSON.stringify(
+          {
+            events: [
+              {
+                event_id: "019e0000-0001-7000-8000-000000000001",
+                seq: 2,
+                type: "note",
+                data: { action: "lookup_file" },
+              },
+            ],
+          },
+          null,
+          2,
+        ),
+      ),
+      h(
+        "div",
+        { class: "dashboard-actions" },
         h("a", { href: "/guides/integrations.html#actions" }, "Read the action reference"),
-        h("a", { download: "observed-action.json", href: "/downloads/examples/observed-action.json" }, "Download example (JSON)"),
-        h("a", { download: "action-v1.json", href: "/schemas/action-v1.json" }, "Download action schema (JSON)")),
+        h(
+          "a",
+          { download: "observed-action.json", href: "/downloads/examples/observed-action.json" },
+          "Download example (JSON)",
+        ),
+        h(
+          "a",
+          { download: "action-v1.json", href: "/schemas/action-v1.json" },
+          "Download action schema (JSON)",
+        ),
+      ),
     ),
     h(
       "section",
       { class: "card credential-guide" },
-      cardHead("Workspace Access", "An office key admits visitors while Open. A trusted connector can join while Closed.", "link", "tone-ocean"),
-      h("p", {}, "Owners manage keys under Overview → Office Access. Only a trusted connector with inbox permission can pull visitor tasks."),
+      cardHead(
+        "Workspace Access",
+        "An office key admits visitors while Open. A trusted connector can join while Closed.",
+        "link",
+        "tone-ocean",
+      ),
+      h(
+        "p",
+        {},
+        "Owners manage keys under Overview → Office Access. Only a trusted connector with inbox permission can pull visitor tasks.",
+      ),
     ),
     h(
       "section",
@@ -1835,7 +2076,10 @@ function integrationsPage() {
       h("h2", {}, "Setup & Reference"),
       topic(
         "1. Join and Send a First Heartbeat",
-        list("Open a visit through the machine session API. Use its writer token and agent ID for heartbeat and event requests.", "The sample Pi extension handles this in memory. No manual agent registration is required."),
+        list(
+          "Open a visit through the machine session API. Use its writer token and agent ID for heartbeat and event requests.",
+          "The sample Pi extension handles this in memory. No manual agent registration is required.",
+        ),
       ),
       topic(
         "2. Session Agents, Daemons and Users",
@@ -1956,20 +2200,39 @@ const KANBAN_COLUMNS = [
   { key: "done", label: "Done · Last 72 hours", tone: "tone-ocean" },
 ];
 
-const taskDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const taskDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 function taskTime(label, iso) {
-  return iso ? h('span', {}, `${label} `, h('time', { datetime: iso, title: new Date(iso).toLocaleString() }, taskDate.format(new Date(iso)))) : null;
+  return iso
+    ? h(
+        "span",
+        {},
+        `${label} `,
+        h(
+          "time",
+          { datetime: iso, title: new Date(iso).toLocaleString() },
+          taskDate.format(new Date(iso)),
+        ),
+      )
+    : null;
 }
 
 function taskText(label, text, key, expanded) {
   if (!text) return null;
-  if (text.length <= 110 && !text.includes('\n')) return h('p', {class:'task-copy'}, h('strong',{},`${label}: `),text);
-  return h('details', {class:'task-detail', 'data-detail':key, open: expanded.has(key)},
-    h('summary',{},label, h('span',{class:'task-preview'},text)),
-    h('p',{class:'task-copy'},text));
+  if (text.length <= 110 && !text.includes("\n"))
+    return h("p", { class: "task-copy" }, h("strong", {}, `${label}: `), text);
+  return h(
+    "details",
+    { class: "task-detail", "data-detail": key, open: expanded.has(key) },
+    h("summary", {}, label, h("span", { class: "task-preview" }, text)),
+    h("p", { class: "task-copy" }, text),
+  );
 }
 
-function kanbanCard(task, onCancel, expanded) {
+function kanbanCard(task, onCancel, expanded, options = {}) {
+  const writable = options.canWrite ?? canOperateOffice();
+  const onReassign = options.onReassign;
+  const eligibleAgents = options.eligibleAgents ?? [];
+  const reassignTargets = eligibleAgents.filter((agent) => agent.id !== task.agent_id);
   const tone =
     task.status === "failed"
       ? "tone-clay"
@@ -1993,11 +2256,22 @@ function kanbanCard(task, onCancel, expanded) {
       task.status === "failed" ? h("span", { class: "status status-failed" }, "Failed") : null,
       task.status === "acked" ? h("span", { class: "status status-acked" }, "Acked") : null,
     ),
-    taskText('Brief',task.brief,`${task.id}-brief`,expanded),
-    task.finished_at ? taskText(task.status==='failed' ? 'Reason' : 'Result', task.result || 'No details reported.', `${task.id}-outcome`,expanded) : null,
-    h('div',{class:'task-times tiny muted'},taskTime('Created',task.created_at),
-      taskTime(task.status==='failed' ? 'Failed' : 'Completed',task.finished_at)),
-    task.status === "pending" && canOperateOffice()
+    taskText("Brief", task.brief, `${task.id}-brief`, expanded),
+    task.finished_at
+      ? taskText(
+          task.status === "failed" ? "Reason" : "Result",
+          task.result || "No details reported.",
+          `${task.id}-outcome`,
+          expanded,
+        )
+      : null,
+    h(
+      "div",
+      { class: "task-times tiny muted" },
+      taskTime("Created", task.created_at),
+      taskTime(task.status === "failed" ? "Failed" : "Completed", task.finished_at),
+    ),
+    task.status === "pending" && writable
       ? h(
           "span",
           { class: "kanban-actions" },
@@ -2011,6 +2285,21 @@ function kanbanCard(task, onCancel, expanded) {
             icon("x", 13),
             "Cancel",
           ),
+          onReassign && reassignTargets.length
+            ? h(
+                "select",
+                {
+                  class: "input input-sm",
+                  "aria-label": `Reassign ${task.title}`,
+                  onchange: (event) => {
+                    const targetId = event.target.value;
+                    if (targetId) onReassign(task.id, targetId);
+                  },
+                },
+                h("option", { value: "" }, "Reassign…"),
+                ...reassignTargets.map((agent) => h("option", { value: agent.id }, agent.name)),
+              )
+            : null,
         )
       : null,
   );
@@ -2028,18 +2317,20 @@ function tasksPage() {
 
   stopTasksPoll();
 
-  const agents = (office.agents ?? []).filter(a=>a.can_receive_tasks);
+  const agents = (office.agents ?? []).filter((a) => a.can_receive_tasks);
   const board = h("div", { class: "kanban" });
   const status = h("span", { class: "tiny muted" }, "Loading tasks…");
 
   let lastPayload;
   const draw = (tasks) => {
-    const payload=JSON.stringify(tasks);
+    const payload = JSON.stringify(tasks);
     status.textContent = `${tasks.length} task${tasks.length === 1 ? "" : "s"} · refreshed ${clock(new Date().toISOString())}`;
-    if (payload===lastPayload && !tasks.some(task=>task.status==='claimed')) return;
-    lastPayload=payload;
-    const expanded=new Set([...board.querySelectorAll('details[open]')].map(el=>el.dataset.detail));
-    const focused=document.activeElement?.closest('details')?.dataset.detail;
+    if (payload === lastPayload && !tasks.some((task) => task.status === "claimed")) return;
+    lastPayload = payload;
+    const expanded = new Set(
+      [...board.querySelectorAll("details[open]")].map((el) => el.dataset.detail),
+    );
+    const focused = document.activeElement?.closest("details")?.dataset.detail;
     const groups = {
       pending: tasks.filter((task) => task.status === "pending"),
       claimed: tasks.filter((task) => task.status === "claimed"),
@@ -2068,7 +2359,10 @@ function tasksPage() {
       ),
     );
 
-    if (focused) board.querySelector(`[data-detail="${CSS.escape(focused)}"] summary`)?.focus({preventScroll:true});
+    if (focused)
+      board
+        .querySelector(`[data-detail="${CSS.escape(focused)}"] summary`)
+        ?.focus({ preventScroll: true });
   };
 
   const load = async () => {
@@ -2167,12 +2461,13 @@ function tasksPage() {
         { class: "card" },
         cardHead("Board", "Todo, Doing, and finished work.", "inbox", "tone-ocean"),
         board,
-        !agents.length && h(
-              "div",
-              { class: "empty" },
-              icon("users", 20),
-              h("span", {}, "Connect an inbox-enabled trusted visitor first."),
-            ),
+        !agents.length &&
+          h(
+            "div",
+            { class: "empty" },
+            icon("users", 20),
+            h("span", {}, "Connect an inbox-enabled trusted visitor first."),
+          ),
       ),
       h(
         "section",
@@ -2244,7 +2539,20 @@ async function startDashboard() {
 
 /* ---------------------------------------------------------------- office view */
 
-function stat(label, value, iconName, tone = "") {
+function stat(label, value, iconName, tone = "", onClick = null) {
+  if (onClick) {
+    return h(
+      "button",
+      {
+        type: "button",
+        class: "stat stat-btn",
+        title: "Open Task Board",
+        onclick: onClick,
+      },
+      h("span", { class: `stat-icon ${tone}` }, icon(iconName, 17)),
+      h("div", {}, h("dt", {}, label), h("dd", {}, String(value))),
+    );
+  }
   return h(
     "div",
     { class: "stat" },
@@ -2258,8 +2566,17 @@ function renderStats(counters) {
   nodes.officeStats.replaceChildren(
     stat("Online", value.agents_online, "pulse"),
     stat("Active Runs", value.runs_active, "terminal", "stat-icon-info"),
-    stat("Pending Tasks", value.tasks_pending, "inbox", "stat-icon-warn"),
+    stat(
+      "Pending Tasks",
+      value.tasks_pending,
+      "inbox",
+      "stat-icon-warn",
+      officeMember ? () => openKanbanSheet() : null,
+    ),
   );
+  if (officeTasksBadge) {
+    officeTasksBadge.textContent = String(value.tasks_pending ?? 0);
+  }
 }
 
 function agentChip(agent) {
@@ -2372,7 +2689,14 @@ function agentBody(agent, peers = snapshot?.agents ?? [], inspector = false) {
   const activity = [
     ["Presence", STATE_LABEL[presence.state ?? "lobby"] ?? presence.state ?? "-"],
     ["Activity", presence.activity || stationActivity(agent).label],
-    ...(signal?.action ? [[signal.action_origin === 'default' ? "Default Action" : "Reported Action", metadataLabel(signal.action)]] : []),
+    ...(signal?.action
+      ? [
+          [
+            signal.action_origin === "default" ? "Default Action" : "Reported Action",
+            metadataLabel(signal.action),
+          ],
+        ]
+      : []),
     ...(signal?.tool_source ? [["Reported Tool Source", metadataLabel(signal.tool_source)]] : []),
     ["Reported State", metadataLabel(presence.heartbeat_state)],
     ...(presence.task ? [["Current Task", presence.task]] : []),
@@ -2388,52 +2712,74 @@ function agentBody(agent, peers = snapshot?.agents ?? [], inspector = false) {
     ],
   ];
 
-  const facts = rows => h('dl',{class:'facts'},rows.flatMap(([key,value])=>[h('dt',{},key),h('dd',{},String(value))]));
+  const facts = (rows) =>
+    h(
+      "dl",
+      { class: "facts" },
+      rows.flatMap(([key, value]) => [h("dt", {}, key), h("dd", {}, String(value))]),
+    );
   return h(
-    'div', {class: inspector ? 'inspector-content' : 'acc-body'},
-    inspector ? h('div',{class:'inspector-groups'},
-      [['Session',identity],['Activity',activity],['Timing',timing]].map(([heading,rows])=>
-        h('section',{},h('h4',{},heading),facts(rows)))) : facts([...identity,...activity,...timing]),
-    inspector && !runs.length && !tasks.length ? h('p',{class:'inspector-workload small muted'},'No active runs or tasks.') : h("div", { class: "stack" },
-    h("h3", {}, `Active Runs (${runs.length})`),
-    runs.length
+    "div",
+    { class: inspector ? "inspector-content" : "acc-body" },
+    inspector
       ? h(
-          "ul",
-          { class: "list active-runs" },
-          ...runs.map((run) =>
-            h(
-              "li",
-              {},
-              h("span", { class: "title" }, run.title ?? "(untitled)"),
-              h("span", { class: "run-meta" },
-                run.parent_run_id ? h("span", { class: "badge" }, "Subagent") : null,
-                h("span", { class: "tiny muted" }, ago(run.started_at))),
-              run.parent_run_id
-                ? h(
-                    "span",
-                    { class: "run-parent tiny muted" },
-                    `Parent: ${peers.find((item) => item.id === run.parent_agent_id)?.name ?? "Known Run"}`,
-                  )
-                : null,
-            ),
-          ),
+          "div",
+          { class: "inspector-groups" },
+          [
+            ["Session", identity],
+            ["Activity", activity],
+            ["Timing", timing],
+          ].map(([heading, rows]) => h("section", {}, h("h4", {}, heading), facts(rows))),
         )
-      : h("p", { class: "small muted" }, "Standing by."),
-    h("h3", {}, `Tasks (${tasks.length})`),
-    tasks.length
-      ? h(
-          "ul",
-          { class: "list" },
-          ...tasks.map((task) =>
-            h(
-              "li",
-              {},
-              h("span", { class: "title" }, task.title),
-              h("span", { class: `status status-${task.status}` }, leaseLabel(task)),
-            ),
-          ),
-        )
-      : h("p", { class: "small muted" }, "No tasks yet.")),
+      : facts([...identity, ...activity, ...timing]),
+    inspector && !runs.length && !tasks.length
+      ? h("p", { class: "inspector-workload small muted" }, "No active runs or tasks.")
+      : h(
+          "div",
+          { class: "stack" },
+          h("h3", {}, `Active Runs (${runs.length})`),
+          runs.length
+            ? h(
+                "ul",
+                { class: "list active-runs" },
+                ...runs.map((run) =>
+                  h(
+                    "li",
+                    {},
+                    h("span", { class: "title" }, run.title ?? "(untitled)"),
+                    h(
+                      "span",
+                      { class: "run-meta" },
+                      run.parent_run_id ? h("span", { class: "badge" }, "Subagent") : null,
+                      h("span", { class: "tiny muted" }, ago(run.started_at)),
+                    ),
+                    run.parent_run_id
+                      ? h(
+                          "span",
+                          { class: "run-parent tiny muted" },
+                          `Parent: ${peers.find((item) => item.id === run.parent_agent_id)?.name ?? "Known Run"}`,
+                        )
+                      : null,
+                  ),
+                ),
+              )
+            : h("p", { class: "small muted" }, "Standing by."),
+          h("h3", {}, `Tasks (${tasks.length})`),
+          tasks.length
+            ? h(
+                "ul",
+                { class: "list" },
+                ...tasks.map((task) =>
+                  h(
+                    "li",
+                    {},
+                    h("span", { class: "title" }, task.title),
+                    h("span", { class: `status status-${task.status}` }, leaseLabel(task)),
+                  ),
+                ),
+              )
+            : h("p", { class: "small muted" }, "No tasks yet."),
+        ),
   );
 }
 
@@ -2474,7 +2820,8 @@ function accordionItem(agent, open) {
 }
 
 function renderPanel(agents) {
-  const focusedAgent = nodes.detail.contains(document.activeElement)
+  const host = nodes.detailAgents ?? nodes.detail;
+  const focusedAgent = host.contains(document.activeElement)
     ? document.activeElement.dataset.agentId
     : null;
   const focusedAuto = document.activeElement?.hasAttribute("data-auto-selection");
@@ -2485,11 +2832,15 @@ function renderPanel(agents) {
   if (agents.length === 0) {
     lockedAgentId = null;
     expandedAgentId = null;
-    nodes.detail.classList.add("panel-empty");
-    nodes.detail.replaceChildren(
+    host.classList.add("panel-empty");
+    host.replaceChildren(
       icon("users", 24, "icon muted"),
       h("h2", {}, "No agents yet"),
-      h("p", { class: "small muted" }, "Connect a visitor using Workspace Access, or start the demo."),
+      h(
+        "p",
+        { class: "small muted" },
+        "Connect a visitor using Workspace Access, or start the demo.",
+      ),
     );
     return;
   }
@@ -2498,8 +2849,8 @@ function renderPanel(agents) {
   if (!sorted.some((agent) => agent.id === lockedAgentId)) lockedAgentId = null;
   expandedAgentId = lockedAgentId ?? sorted[0].id;
 
-  nodes.detail.classList.remove("panel-empty");
-  nodes.detail.replaceChildren(
+  host.classList.remove("panel-empty");
+  host.replaceChildren(
     h(
       "div",
       { class: "row spread" },
@@ -2541,10 +2892,9 @@ function renderPanel(agents) {
       ...sorted.map((agent) => accordionItem(agent, agent.id === expandedAgentId)),
     ),
   );
-  if (focusedAuto)
-    nodes.detail.querySelector("[data-auto-selection]")?.focus({ preventScroll: true });
+  if (focusedAuto) host.querySelector("[data-auto-selection]")?.focus({ preventScroll: true });
   else if (focusedAgent)
-    [...nodes.detail.querySelectorAll("[data-agent-id]")]
+    [...host.querySelectorAll("[data-agent-id]")]
       .find((button) => button.dataset.agentId === focusedAgent)
       ?.focus({ preventScroll: true });
 }
@@ -2634,8 +2984,9 @@ function render() {
 
   renderStats(snapshot.counters);
   renderPanel(agents);
-  renderRooms(agents.filter(a=>a.presence?.state!=='offline'));
+  if (officeView === "2d") renderRooms(agents.filter((a) => a.presence?.state !== "offline"));
   renderProjects(agents);
+  syncOfficeCommandMeta();
 
   if (officeView === "3d") pushScene();
 }
@@ -2680,6 +3031,8 @@ function syncView() {
 
   if (board) board.hidden = is3d;
   if (stage) stage.hidden = !is3d;
+  if (!is3d && snapshot)
+    renderRooms((snapshot.agents ?? []).filter((a) => a.presence?.state !== "offline"));
 
   for (const button of document.querySelectorAll("[data-view]")) {
     const active = button.dataset.view === (is3d ? "3d" : "2d");
@@ -2705,9 +3058,9 @@ function syncView() {
 /** Reconcile actors without rebuilding furniture; include content-only telemetry changes. */
 function pushScene() {
   if (!scene) return;
-  if(sceneTimer !== null) return; // Coalesce on the leading window; busy SSE traffic must not starve avatars.
+  if (sceneTimer !== null) return; // Coalesce on the leading window; busy SSE traffic must not starve avatars.
   sceneTimer = setTimeout(() => {
-    sceneTimer=null;
+    sceneTimer = null;
     const list = sceneAgents();
     if (!scene) return;
     scene.update(list, snapshot?.org?.name);
@@ -2751,13 +3104,13 @@ async function loadSnapshot() {
         "Signed in already? Then this link belongs to another account.",
       ),
     );
-    connectionStatus('down','Not authorized');
+    connectionStatus("down", "Not authorized");
     return false;
   }
 
   if (result.status === 404) {
     showOfficeNotice("No office with that name", `Nothing lives at /${SLUG}.`);
-    connectionStatus('down','Not found');
+    connectionStatus("down", "Not found");
     return false;
   }
 
@@ -2775,7 +3128,7 @@ function refetchSoon() {
   clearTimeout(refetchTimer);
   refetchTimer = setTimeout(() => {
     loadSnapshot().catch(() => {
-      connectionStatus('down','Collector unreachable');
+      connectionStatus("down", "Collector unreachable");
     });
   }, 250);
 }
@@ -2796,7 +3149,7 @@ function connectionStatus(state, message) {
 
 function openStream() {
   if (!window.EventSource) {
-    connectionStatus('down','Live updates unavailable');
+    connectionStatus("down", "Live updates unavailable");
     return;
   }
 
@@ -2804,7 +3157,7 @@ function openStream() {
   stream?.close();
   stream = new EventSource(officeApi(`/stream${query}`));
 
-  stream.addEventListener('access-revoked', () => {
+  stream.addEventListener("access-revoked", () => {
     stream?.close();
     // Discard the previous office DOM and recheck access (including any current login).
     location.reload();
@@ -2813,7 +3166,7 @@ function openStream() {
     snapshot = JSON.parse(event.data);
     hideNotice();
     render();
-    connectionStatus('live',`Live · updated ${clock(snapshot.server_time)}`);
+    connectionStatus("live", `Live · updated ${clock(snapshot.server_time)}`);
   });
 
   stream.addEventListener("presence", (event) => {
@@ -2842,21 +3195,526 @@ function openStream() {
     render();
   });
 
-  stream.addEventListener("roster", refetchSoon);
+  stream.addEventListener("roster", () => {
+    refetchSoon();
+    refreshOfficeCommandSoon();
+  });
   stream.addEventListener("project", refetchSoon);
   stream.addEventListener("run", refetchSoon);
-  stream.addEventListener("task", refetchSoon);
+  stream.addEventListener("task", () => {
+    refetchSoon();
+    refreshOfficeCommandSoon();
+  });
 
   stream.addEventListener("open", () => {
-    connectionStatus('live','Live · connected');
+    connectionStatus("live", "Live · connected");
   });
 
   stream.addEventListener("error", () => {
-    stream?.readyState === EventSource.CLOSED ? connectionStatus('down','Disconnected') : connectionStatus('retry','Reconnecting');
+    stream?.readyState === EventSource.CLOSED
+      ? connectionStatus("down", "Disconnected")
+      : connectionStatus("retry", "Reconnecting");
   });
 }
 
 let officeMember = false;
+let officeCanWrite = false;
+let commandCapabilities = new Map();
+let officeAgentsMeta = [];
+let commandTasks = [];
+let commandRefreshTimer = null;
+let commandUiMounted = false;
+let commandUiRefs = null;
+let officeTasksBadge = null;
+let kanbanSheetOpen = false;
+let kanbanSheetMounted = false;
+let kanbanSheetRefs = null;
+let kanbanSheetFilterAgent = "all";
+let kanbanSheetReturnFocus = null;
+
+function syncOfficeCommandMeta() {
+  if (!nodes.officeCommand) return;
+  if (!officeCanWrite || !snapshot) {
+    nodes.officeCommand.hidden = true;
+    return;
+  }
+  nodes.officeCommand.hidden = false;
+  if (!commandUiMounted) mountOfficeCommand();
+  if (!commandUiRefs) return;
+
+  const agents = snapshot.agents ?? [];
+  const target = agents.find((a) => a.id === expandedAgentId) ?? agents[0] ?? null;
+  commandUiRefs.targetId = target?.id ?? null;
+
+  if (!target) {
+    commandUiRefs.targetLabel.textContent = "No agent selected";
+    commandUiRefs.readyBadge.textContent = "Offline";
+    commandUiRefs.readyBadge.className = "badge";
+    commandUiRefs.sendBtn.disabled = true;
+    commandUiRefs.feed.replaceChildren(
+      h("p", { class: "tiny muted" }, "Connect an agent to send commands."),
+    );
+    return;
+  }
+
+  const canReceive = Boolean(commandCapabilities.get(target.id));
+  const isOnline = target.presence?.state === "online";
+  commandUiRefs.targetLabel.textContent = `To: ${target.name}`;
+  if (isOnline && canReceive) {
+    commandUiRefs.readyBadge.textContent = "Inbox Ready";
+    commandUiRefs.readyBadge.className = "badge badge-accent";
+    commandUiRefs.sendBtn.disabled = false;
+  } else if (isOnline) {
+    commandUiRefs.readyBadge.textContent = "Telemetry Only";
+    commandUiRefs.readyBadge.className = "badge";
+    commandUiRefs.sendBtn.disabled = true;
+  } else {
+    commandUiRefs.readyBadge.textContent = "Offline";
+    commandUiRefs.readyBadge.className = "badge";
+    commandUiRefs.sendBtn.disabled = true;
+  }
+
+  const relevant = commandTasks.filter((t) => t.agent_id === target.id).slice(0, 6);
+  if (!relevant.length) {
+    commandUiRefs.feed.replaceChildren(
+      h(
+        "p",
+        { class: "tiny muted" },
+        canReceive
+          ? "No dispatches for this agent yet."
+          : "Enable Inbox on a trusted token to dispatch commands.",
+      ),
+    );
+    return;
+  }
+
+  commandUiRefs.feed.replaceChildren(
+    ...relevant.map((task) =>
+      h(
+        "li",
+        { class: "command-item" },
+        h(
+          "div",
+          { class: "row spread" },
+          h("strong", { class: "small" }, task.title),
+          h("span", { class: `status status-${task.status}` }, task.status),
+        ),
+        task.brief ? h("p", { class: "tiny muted" }, task.brief) : null,
+        task.finished_at
+          ? h(
+              "p",
+              { class: "command-reply tiny" },
+              `${task.status === "failed" ? "Reason" : "Result"}: ${task.result || "Completed without details."}`,
+            )
+          : null,
+        task.status === "pending"
+          ? h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-quiet btn-sm",
+                onclick: async () => {
+                  const res = await api(officeApi(`/tasks/${encodeURIComponent(task.id)}/cancel`), {
+                    method: "POST",
+                  });
+                  if (res.ok) {
+                    toast("Command cancelled.");
+                    void loadOfficeCommandData();
+                  } else {
+                    toast(errorMessage(res, "Could not cancel command."), "error");
+                  }
+                },
+              },
+              "Cancel",
+            )
+          : null,
+      ),
+    ),
+  );
+}
+
+function mountOfficeCommand() {
+  if (!nodes.officeCommand || commandUiMounted) return;
+  commandUiMounted = true;
+  const targetLabel = h("strong", { class: "small" }, "To: -");
+  const readyBadge = h("span", { class: "badge" }, "-");
+  const titleInput = textInput({
+    name: "command_title",
+    placeholder: "Send a command or task…",
+    maxlength: 200,
+    required: true,
+  });
+  const briefInput = h("textarea", {
+    class: "input",
+    name: "command_brief",
+    placeholder: "Optional details or context (max 2000 chars)",
+    maxlength: 2000,
+    rows: 2,
+  });
+  const prioritySelect = h(
+    "select",
+    { class: "input", name: "command_priority", "aria-label": "Priority" },
+    ...[0, 1, 2, 3].map((p) => h("option", { value: p }, `P${p}`)),
+  );
+  const sendBtn = submitButton("Send", "inbox");
+  const feed = h("ul", { class: "command-feed" });
+  const refs = { targetId: null, targetLabel, readyBadge, sendBtn, feed };
+  commandUiRefs = refs;
+
+  const form = h(
+    "form",
+    {
+      class: "command-form stack",
+      onsubmit: withBusy(sendBtn, async () => {
+        if (!refs.targetId) return;
+        const title = titleInput.value.trim();
+        if (!title) return;
+        const brief = briefInput.value.trim() || undefined;
+        const priority = Number(prioritySelect.value) || 0;
+        const res = await api(officeApi("/tasks"), {
+          method: "POST",
+          body: { agent_id: refs.targetId, title, brief, priority },
+        });
+        if (res.ok) {
+          titleInput.value = "";
+          briefInput.value = "";
+          toast("Command dispatched.");
+          await loadOfficeCommandData();
+        } else {
+          toast(errorMessage(res, "Could not dispatch command."), "error");
+        }
+      }),
+    },
+    h("div", { class: "row spread" }, targetLabel, readyBadge),
+    titleInput,
+    h(
+      "details",
+      { class: "command-options" },
+      h("summary", { class: "tiny muted" }, "Details & Priority"),
+      h("div", { class: "stack mt-1" }, briefInput, prioritySelect),
+    ),
+    sendBtn,
+  );
+
+  nodes.officeCommand.replaceChildren(
+    h(
+      "div",
+      { class: "row spread" },
+      h("h3", {}, "Quick Command"),
+      h("span", { class: "tiny muted" }, "One-way inbox"),
+    ),
+    form,
+    feed,
+  );
+}
+
+function renderKanbanSheetBoard() {
+  if (!kanbanSheetRefs || !kanbanSheetOpen) return;
+
+  const eligibleAgents = officeAgentsMeta.filter((agent) => agent.can_receive_tasks);
+  if (kanbanSheetRefs.composerSlot) {
+    if (officeCanWrite) {
+      kanbanSheetRefs.composerSlot.hidden = false;
+      const prevSelected = kanbanSheetRefs.agentSelect.value;
+      if (eligibleAgents.length) {
+        kanbanSheetRefs.agentSelect.replaceChildren(
+          ...eligibleAgents.map((agent) => h("option", { value: agent.id }, agent.name)),
+        );
+        if (eligibleAgents.some((agent) => agent.id === prevSelected)) {
+          kanbanSheetRefs.agentSelect.value = prevSelected;
+        } else if (
+          expandedAgentId &&
+          eligibleAgents.some((agent) => agent.id === expandedAgentId)
+        ) {
+          kanbanSheetRefs.agentSelect.value = expandedAgentId;
+        }
+        kanbanSheetRefs.composerForm.hidden = false;
+        kanbanSheetRefs.composerEmpty.hidden = true;
+      } else {
+        kanbanSheetRefs.composerForm.hidden = true;
+        kanbanSheetRefs.composerEmpty.hidden = false;
+      }
+    } else {
+      kanbanSheetRefs.composerSlot.hidden = true;
+    }
+  }
+
+  const allAgents = officeAgentsMeta.length
+    ? officeAgentsMeta
+    : (snapshot?.agents ?? []).map((agent) => ({ id: agent.id, name: agent.name }));
+  const prevFilter = kanbanSheetRefs.filterSelect.value || kanbanSheetFilterAgent;
+  kanbanSheetRefs.filterSelect.replaceChildren(
+    h("option", { value: "all" }, "All agents"),
+    ...allAgents.map((agent) => h("option", { value: agent.id }, agent.name)),
+  );
+  if (prevFilter === "all" || allAgents.some((agent) => agent.id === prevFilter)) {
+    kanbanSheetFilterAgent = prevFilter;
+  } else {
+    kanbanSheetFilterAgent = "all";
+  }
+  kanbanSheetRefs.filterSelect.value = kanbanSheetFilterAgent;
+
+  const filtered =
+    kanbanSheetFilterAgent === "all"
+      ? commandTasks
+      : commandTasks.filter((task) => task.agent_id === kanbanSheetFilterAgent);
+
+  kanbanSheetRefs.status.textContent = `${filtered.length} task${filtered.length === 1 ? "" : "s"} · live`;
+
+  const board = kanbanSheetRefs.board;
+  const expanded = new Set(
+    [...board.querySelectorAll("details[open]")].map((el) => el.dataset.detail),
+  );
+  const focused = document.activeElement?.closest("details")?.dataset.detail;
+
+  const groups = {
+    pending: filtered.filter((task) => task.status === "pending"),
+    claimed: filtered.filter((task) => task.status === "claimed"),
+    done: filtered.filter((task) => task.status === "acked" || task.status === "failed"),
+  };
+
+  const cancelTaskInSheet = async (taskId) => {
+    const res = await api(officeApi(`/tasks/${encodeURIComponent(taskId)}/cancel`), {
+      method: "POST",
+    });
+    if (!res.ok) {
+      toast(errorMessage(res, "Could not cancel the task"), "error");
+      return;
+    }
+    toast("Task cancelled.");
+    await loadOfficeCommandData();
+  };
+
+  const reassignTaskInSheet = async (taskId, agentId) => {
+    const res = await api(officeApi(`/tasks/${encodeURIComponent(taskId)}/assign`), {
+      method: "POST",
+      body: { agent_id: agentId },
+    });
+    if (!res.ok) {
+      toast(errorMessage(res, "Could not reassign the task"), "error");
+      renderKanbanSheetBoard();
+      return;
+    }
+    toast("Task reassigned.");
+    await loadOfficeCommandData();
+  };
+
+  board.replaceChildren(
+    ...KANBAN_COLUMNS.map((column) =>
+      h(
+        "section",
+        { class: `kanban-col ${column.tone}` },
+        h(
+          "div",
+          { class: "kanban-head" },
+          h("span", {}, column.label),
+          h("span", {}, String(groups[column.key].length)),
+        ),
+        groups[column.key].length
+          ? h(
+              "ul",
+              { class: "kanban-list" },
+              ...groups[column.key].map((task) =>
+                kanbanCard(task, cancelTaskInSheet, expanded, {
+                  canWrite: officeCanWrite,
+                  onReassign: reassignTaskInSheet,
+                  eligibleAgents,
+                }),
+              ),
+            )
+          : h("p", { class: "tiny muted" }, "Nothing here."),
+      ),
+    ),
+  );
+
+  if (focused) {
+    board
+      .querySelector(`[data-detail="${CSS.escape(focused)}"] summary`)
+      ?.focus({ preventScroll: true });
+  }
+}
+
+function mountKanbanSheet() {
+  if (!nodes.kanbanSheetBody || !nodes.kanbanSheet || kanbanSheetMounted) return;
+  kanbanSheetMounted = true;
+
+  const status = h("span", { class: "tiny muted" }, "Loading…");
+  const filterSelect = h(
+    "select",
+    {
+      class: "input input-sm",
+      "aria-label": "Filter tasks by agent",
+      onchange: () => {
+        kanbanSheetFilterAgent = filterSelect.value || "all";
+        renderKanbanSheetBoard();
+      },
+    },
+    h("option", { value: "all" }, "All agents"),
+  );
+  const refreshBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-quiet btn-sm",
+      onclick: () => void loadOfficeCommandData(),
+    },
+    "Refresh",
+  );
+  const closeBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-ghost btn-sm",
+      "aria-label": "Close Task Board",
+      onclick: () => closeKanbanSheet(),
+    },
+    icon("x", 15),
+    "Close",
+  );
+
+  const agentSelect = h("select", { class: "input", name: "sheet_agent_id", required: true });
+  const titleInput = textInput({
+    name: "sheet_title",
+    placeholder: "Add a task for an agent…",
+    maxlength: 200,
+    required: true,
+  });
+  const briefInput = textInput({
+    name: "sheet_brief",
+    placeholder: "Optional brief (max 2000 chars)",
+    maxlength: 2000,
+  });
+  const prioritySelect = h(
+    "select",
+    { class: "input", name: "sheet_priority", "aria-label": "Priority" },
+    ...[0, 1, 2, 3, 4, 5].map((p) => h("option", { value: String(p) }, `P${p}`)),
+  );
+  const addBtn = submitButton("Add Task", "plus");
+  const composerForm = h(
+    "form",
+    {
+      class: "sheet-composer-form",
+      onsubmit: withBusy(addBtn, async () => {
+        const title = titleInput.value.trim();
+        if (!title || !agentSelect.value) return;
+        const res = await api(officeApi("/tasks"), {
+          method: "POST",
+          body: {
+            agent_id: agentSelect.value,
+            title,
+            brief: briefInput.value.trim() || null,
+            priority: Number(prioritySelect.value) || 0,
+          },
+        });
+        if (!res.ok) {
+          toast(errorMessage(res, "Could not add the task"), "error");
+          return;
+        }
+        titleInput.value = "";
+        briefInput.value = "";
+        toast("Task added.");
+        await loadOfficeCommandData();
+      }),
+    },
+    agentSelect,
+    titleInput,
+    briefInput,
+    prioritySelect,
+    addBtn,
+  );
+  const composerEmpty = h(
+    "p",
+    { class: "tiny muted" },
+    "No online inbox-enabled visitor right now. Connect a trusted token with Inbox enabled to dispatch tasks.",
+  );
+  const composerSlot = h("div", { class: "sheet-composer" }, composerForm, composerEmpty);
+  const board = h("div", { class: "kanban sheet-board" });
+
+  kanbanSheetRefs = {
+    status,
+    filterSelect,
+    closeBtn,
+    composerSlot,
+    composerForm,
+    composerEmpty,
+    agentSelect,
+    board,
+  };
+
+  nodes.kanbanSheetBody.replaceChildren(
+    h("div", { class: "sheet-handle", "aria-hidden": "true" }),
+    h(
+      "div",
+      { class: "sheet-head" },
+      h("div", { class: "row" }, h("h2", { id: "kanbanSheetTitle" }, "Task Board"), status),
+      h("div", { class: "sheet-controls" }, filterSelect, refreshBtn, closeBtn),
+    ),
+    composerSlot,
+    board,
+  );
+
+  nodes.kanbanSheet.addEventListener("click", (event) => {
+    if (event.target === nodes.kanbanSheet) closeKanbanSheet();
+  });
+}
+
+function openKanbanSheet() {
+  if (!officeMember || !nodes.kanbanSheet) return;
+  if (!kanbanSheetMounted) mountKanbanSheet();
+  kanbanSheetReturnFocus = document.activeElement;
+  kanbanSheetOpen = true;
+  nodes.kanbanSheet.hidden = false;
+  document.body.classList.add("sheet-open");
+  renderKanbanSheetBoard();
+  void loadOfficeCommandData();
+  kanbanSheetRefs?.closeBtn.focus({ preventScroll: true });
+}
+
+function closeKanbanSheet() {
+  if (!kanbanSheetOpen || !nodes.kanbanSheet) return;
+  kanbanSheetOpen = false;
+  nodes.kanbanSheet.hidden = true;
+  document.body.classList.remove("sheet-open");
+  if (kanbanSheetReturnFocus && typeof kanbanSheetReturnFocus.focus === "function") {
+    kanbanSheetReturnFocus.focus({ preventScroll: true });
+  }
+  kanbanSheetReturnFocus = null;
+}
+
+function toggleKanbanSheet() {
+  if (kanbanSheetOpen) closeKanbanSheet();
+  else openKanbanSheet();
+}
+
+async function loadOfficeCommandData() {
+  if (!officeMember) return;
+  const [officesRes, tasksRes] = await Promise.all([
+    api("/api/v1/offices").catch(() => ({ ok: false })),
+    api(officeApi("/tasks")).catch(() => ({ ok: false })),
+  ]);
+  if (officesRes.ok) {
+    const off =
+      officesRes.data?.offices?.find((o) => o.slug === SLUG) ?? officesRes.data?.offices?.[0];
+    const nextMap = new Map();
+    const agentsList = off?.agents ?? [];
+    officeAgentsMeta = agentsList;
+    for (const a of agentsList) nextMap.set(a.id, Boolean(a.can_receive_tasks));
+    commandCapabilities = nextMap;
+  }
+  if (tasksRes.ok) {
+    commandTasks = tasksRes.data?.tasks ?? [];
+  }
+  syncOfficeCommandMeta();
+  if (kanbanSheetOpen) renderKanbanSheetBoard();
+}
+
+function refreshOfficeCommandSoon() {
+  if (!officeMember) return;
+  clearTimeout(commandRefreshTimer);
+  commandRefreshTimer = setTimeout(() => {
+    void loadOfficeCommandData();
+  }, 300);
+}
 
 /**
  * A share link visitor has no account, so a "back to control room" button would lead
@@ -2868,12 +3726,31 @@ async function resolveOfficeNav() {
 
   const me = await api("/api/v1/auth/me").catch(() => ({ ok: false }));
   officeMember = Boolean(me.ok && me.data?.office?.slug === SLUG);
+  const role = me.data?.member?.role;
+  officeCanWrite = officeMember && (role === "owner" || role === "admin");
 
   if (!officeMember) {
+    officeTasksBadge = null;
     slot.replaceChildren();
+    if (nodes.officeCommand) nodes.officeCommand.hidden = true;
+    closeKanbanSheet();
+    renderStats(snapshot?.counters);
     return;
   }
+  const badge = h("span", { class: "count" }, String(snapshot?.counters?.tasks_pending ?? 0));
+  officeTasksBadge = badge;
   slot.replaceChildren(
+    h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-quiet btn-sm",
+        onclick: () => toggleKanbanSheet(),
+      },
+      icon("inbox", 15),
+      "Tasks",
+      badge,
+    ),
     h(
       "a",
       { class: "btn btn-quiet btn-sm", href: "/dashboard" },
@@ -2881,6 +3758,8 @@ async function resolveOfficeNav() {
       "Back to Control Room",
     ),
   );
+  renderStats(snapshot?.counters);
+  void loadOfficeCommandData();
 }
 
 async function startOffice() {
@@ -2888,7 +3767,7 @@ async function startOffice() {
   dashboardRoot.hidden = true;
   boot.hidden = true;
 
-  connectionStatus('connecting','Connecting');
+  connectionStatus("connecting", "Connecting");
   void resolveOfficeNav();
   syncView();
 
@@ -2896,7 +3775,7 @@ async function startOffice() {
     const ok = await loadSnapshot();
     if (ok) openStream();
   } catch {
-    connectionStatus('down','Collector unreachable');
+    connectionStatus("down", "Collector unreachable");
   }
 }
 
@@ -2908,8 +3787,19 @@ document.addEventListener("visibilitychange", () => {
     stream?.close();
     stream = null;
   } else {
-    startOffice();
+    void loadSnapshot()
+      .then((ok) => {
+        if (ok) openStream();
+      })
+      .catch(() => {
+        connectionStatus("down", "Collector unreachable");
+      });
+    if (officeMember) refreshOfficeCommandSoon();
   }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && kanbanSheetOpen) closeKanbanSheet();
 });
 
 window.addEventListener("pagehide", (event) => {

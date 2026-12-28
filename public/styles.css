@@ -2747,6 +2747,191 @@ select.input {
   margin-top: var(--s4);
 }
 
+.share-list,
+.command-feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.share-item,
+.command-item {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: var(--r-sm);
+  padding: var(--s2) var(--s3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.share-item {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.office-command {
+  margin-top: var(--s4);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.command-form textarea.input {
+  resize: vertical;
+  min-height: 52px;
+}
+
+.command-reply {
+  color: var(--text-2);
+  background: var(--surface);
+  border-left: 2px solid var(--accent);
+  padding: var(--s1) var(--s2);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  word-break: break-word;
+}
+
+#officeNav {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.stat-btn {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+
+.stat-btn:hover {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.stat-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.input-sm {
+  padding: 4px 26px 4px 8px;
+  font-size: var(--fs-xs);
+  min-height: 28px;
+  width: auto;
+}
+
+body.sheet-open {
+  overflow: hidden;
+}
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgb(20 18 14 / 45%);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: var(--s4) var(--s4) 0;
+}
+
+.sheet {
+  width: min(1240px, 100%);
+  max-height: 82svh;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--shadow-2);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: sheet-up var(--t-med) var(--ease);
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(28px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.sheet-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s2) var(--s5) var(--s5);
+  overflow-y: auto;
+}
+
+.sheet-handle {
+  align-self: center;
+  width: 44px;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--border-strong);
+  margin: var(--s1) 0;
+  flex-shrink: 0;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  flex-wrap: wrap;
+}
+
+.sheet-head h2 {
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+
+.sheet-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+
+.sheet-composer {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: var(--s3);
+}
+
+.sheet-composer-form {
+  display: grid;
+  grid-template-columns: minmax(130px, 180px) minmax(180px, 1fr) minmax(160px, 1fr) 82px auto;
+  gap: var(--s2);
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .sheet-backdrop {
+    padding: 0;
+  }
+  .sheet {
+    max-height: 90svh;
+  }
+  .sheet-composer-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .on-top {
   position: relative;
   z-index: 1;

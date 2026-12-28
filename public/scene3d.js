@@ -1,7 +1,6 @@
 // A fixed dollhouse office. Only actors, light and status surfaces change on updates.
 import * as THREE from "three";
-import { buildFigure, createShapes } from './avatar-figure.js';
-import { workVariants, atStation } from './office-variants.js';
+import { buildFigure, createShapes } from "./avatar-figure.js";
 import { eventCue, stationActivity, writingSignal } from "./office-activity.js";
 import {
   avatarStyle,
@@ -12,6 +11,7 @@ import {
   servesRoom,
 } from "./office-model.js";
 import { createPoseAccent } from "./office-poses.js";
+import { atStation, workVariants } from "./office-variants.js";
 import { createWeatherScene } from "./office-weather.js";
 
 const badgeColors = {
@@ -56,23 +56,43 @@ function createSkyLayer(container) {
 // Deal whole accessory sets once per page load, not on a snapshot or scene remount.
 function dealDeskSets() {
   const sets = [
-    { cup: -0.82, pencils: [[-0.71, 0.08, 0.62, '#ce993e'], [-0.85, 0.15, 0.37, '#527582']] },
-    { sheets: 3, pencils: [[-0.44, 0.17, -0.19, '#b47155']] },
+    {
+      cup: -0.82,
+      pencils: [
+        [-0.71, 0.08, 0.62, "#ce993e"],
+        [-0.85, 0.15, 0.37, "#527582"],
+      ],
+    },
+    { sheets: 3, pencils: [[-0.44, 0.17, -0.19, "#b47155"]] },
     { plant: true },
-    { cup: 0.56, cupZ: -0.40, pencils: [[-0.79, -0.05, 1.12, '#587b74'], [-0.69, 0.22, -1.30, '#d4a44a']] },
-    { notebook: true, cup: 0.84, pencils: [[-0.48, 0.18, 0.21, '#be805d']] },
+    {
+      cup: 0.56,
+      cupZ: -0.4,
+      pencils: [
+        [-0.79, -0.05, 1.12, "#587b74"],
+        [-0.69, 0.22, -1.3, "#d4a44a"],
+      ],
+    },
+    { notebook: true, cup: 0.84, pencils: [[-0.48, 0.18, 0.21, "#be805d"]] },
     { sheets: 1, cup: -0.88 },
-    { notebook: true, plant: true, pencils: [[-0.48, 0.16, 0.23, '#ce993e']] },
+    { notebook: true, plant: true, pencils: [[-0.48, 0.16, 0.23, "#ce993e"]] },
   ];
   for (let i = sets.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [sets[i], sets[j]] = [sets[j], sets[i]];
   }
-  const shift = limit => (Math.random() * 2 - 1) * limit;
-  return sets.map(set => ({
+  const shift = (limit) => (Math.random() * 2 - 1) * limit;
+  return sets.map((set) => ({
     ...set,
-    offsetX: shift(0.024), offsetZ: shift(0.028), angle: shift(0.045),
-    pencils: set.pencils?.map(([x,z,a,color]) => [x + shift(0.016), z + shift(0.024), a + shift(0.09), color]),
+    offsetX: shift(0.024),
+    offsetZ: shift(0.028),
+    angle: shift(0.045),
+    pencils: set.pencils?.map(([x, z, a, color]) => [
+      x + shift(0.016),
+      z + shift(0.024),
+      a + shift(0.09),
+      color,
+    ]),
   }));
 }
 const pageDeskSets = dealDeskSets();
@@ -345,8 +365,8 @@ export function createOfficeScene({ container, onSelect }) {
   function pencil(parent, x, surface, z, yaw, color) {
     const p = group(parent, x, surface + 0.016, z, yaw);
     box(p, 0, 0, 0, 0.03, 0.03, 0.31, color);
-    cylinder(p, 0, 0, 0.177, 0.018, 0.045, '#d0aa78', 0.003).rotation.x = Math.PI / 2;
-    box(p, 0, 0, -0.168, 0.032, 0.032, 0.028, '#c98c84');
+    cylinder(p, 0, 0, 0.177, 0.018, 0.045, "#d0aa78", 0.003).rotation.x = Math.PI / 2;
+    box(p, 0, 0, -0.168, 0.032, 0.032, 0.028, "#c98c84");
   }
   const screenArt = new Map(
     ["idle", "code", "document", "chart"].map((kind) => {
@@ -420,8 +440,8 @@ export function createOfficeScene({ container, onSelect }) {
     water: ["pour", "Water"],
     aquarium: ["watching", "Aquarium"],
     "plant-14-8": ["watering", "Plants"],
-    'board-view': ['watching', 'Looking at Board'],
-    'meeting-table': ['resting', 'Quiet Seat'],
+    "board-view": ["watching", "Looking at Board"],
+    "meeting-table": ["resting", "Quiet Seat"],
     sofa: ["break", "Lounge"],
   };
   function handset(parent, x, y, z) {
@@ -444,24 +464,44 @@ export function createOfficeScene({ container, onSelect }) {
       const decor = group(root, extras.offsetX, 0, extras.offsetZ, extras.angle);
       const style = hash(item.id) % 6;
       monitor(root, item.id, [0.04, -0.12, 0, 0.13, -0.06, 0.08][style]);
-      const padX = 0.50, padZ = 0.35;
-      box(root, padX, 0.988, padZ, 0.32, 0.015, 0.33, style % 2 ? '#b3c1bf' : '#9eaeb8');
-      const mouse = oval(root, padX, 1.024, padZ, 0.073, 0.038, 0.105, '#404e59');
+      const padX = 0.5,
+        padZ = 0.35;
+      box(root, padX, 0.988, padZ, 0.32, 0.015, 0.33, style % 2 ? "#b3c1bf" : "#9eaeb8");
+      const mouse = oval(root, padX, 1.024, padZ, 0.073, 0.038, 0.105, "#404e59");
       mouse.userData.dynamic = true;
       parkedMice.set(item.id, mouse);
       if (extras.cup !== undefined)
-        cylinder(decor, extras.cup, 1.08, extras.cupZ ?? -0.34, 0.095, 0.20, ['#d49c77','#809ca9','#eee2c5','#88a48c'][style % 4]);
+        cylinder(
+          decor,
+          extras.cup,
+          1.08,
+          extras.cupZ ?? -0.34,
+          0.095,
+          0.2,
+          ["#d49c77", "#809ca9", "#eee2c5", "#88a48c"][style % 4],
+        );
       if (extras.sheets) {
         for (let page = 0; page < extras.sheets; page++)
-          box(decor, -0.77 + page * 0.015, 0.99 + page * 0.015, 0.14, 0.40, 0.015, 0.46, page % 2 ? '#f7eddf' : '#d6dfd8').rotation.y = 0.10 * page;
+          box(
+            decor,
+            -0.77 + page * 0.015,
+            0.99 + page * 0.015,
+            0.14,
+            0.4,
+            0.015,
+            0.46,
+            page % 2 ? "#f7eddf" : "#d6dfd8",
+          ).rotation.y = 0.1 * page;
       } else if (extras.notebook) {
-        box(decor, -0.82, 1.005, 0.07, 0.34, 0.05, 0.42, style ? '#7b9a9d' : '#a88597').rotation.y = -0.18;
+        box(decor, -0.82, 1.005, 0.07, 0.34, 0.05, 0.42, style ? "#7b9a9d" : "#a88597").rotation.y =
+          -0.18;
       }
       if (extras.plant) {
-        cylinder(decor, 0.90, 1.055, -0.31, 0.11, 0.15, '#ddc7a5');
-        oval(decor, 0.90, 1.22, -0.31, 0.12, 0.17, 0.12, '#71956d');
+        cylinder(decor, 0.9, 1.055, -0.31, 0.11, 0.15, "#ddc7a5");
+        oval(decor, 0.9, 1.22, -0.31, 0.12, 0.17, 0.12, "#71956d");
       }
-      for (const [x, z, angle, color] of extras.pencils ?? []) pencil(decor, x, 0.98, z, angle, color);
+      for (const [x, z, angle, color] of extras.pencils ?? [])
+        pencil(decor, x, 0.98, z, angle, color);
     } else if (kind === "desk-divider") {
       const pane = box(root, 0, 1.2, 0, w, 0.5, d, "#bbdedc", {
         transparent: true,
@@ -499,15 +539,27 @@ export function createOfficeScene({ container, onSelect }) {
       // Plump, rounded cushions lean into the arms, clear of both reserved seats.
       const cushion = new THREE.SphereGeometry(1, 20, 12);
       const vertices = cushion.attributes.position;
-      const soften = (n) => Math.sign(n) * Math.pow(Math.abs(n), 0.65);
+      const soften = (n) => Math.sign(n) * Math.abs(n) ** 0.65;
       for (let i = 0; i < vertices.count; i++) {
-        vertices.setXYZ(i, soften(vertices.getX(i)), soften(vertices.getY(i)), soften(vertices.getZ(i)));
+        vertices.setXYZ(
+          i,
+          soften(vertices.getX(i)),
+          soften(vertices.getY(i)),
+          soften(vertices.getZ(i)),
+        );
       }
       cushion.computeVertexNormals();
       for (const side of [-1, 1]) {
-        const pillow = mesh(cushion, material(side < 0 ? "#c8b399" : "#97ada3"), root, side * 1.48, 0.95, -0.12);
+        const pillow = mesh(
+          cushion,
+          material(side < 0 ? "#c8b399" : "#97ada3"),
+          root,
+          side * 1.48,
+          0.95,
+          -0.12,
+        );
         pillow.scale.set(0.28, 0.24, 0.15);
-        pillow.rotation.set(-0.18, side * 0.10, -side * 0.22);
+        pillow.rotation.set(-0.18, side * 0.1, -side * 0.22);
       }
     } else if (kind === "coffee-table") {
       table(root, w, d, 0.46);
@@ -591,9 +643,12 @@ export function createOfficeScene({ container, onSelect }) {
           ["#c8ae84", "#8e9fae", "#b2bda1"][i % 3],
         );
       // A stack on the upper shelf; only the top volume moves during a reported compaction.
-      for (const [i,color] of ['#65788e','#d5b485','#828c63'].entries()) {
-        const volume=box(root,0,1.32+i*.08,.04,.53,.075,.36,color);
-        if (i===2) { volume.userData.dynamic=true; cabinetBooks.set(item.id,volume); }
+      for (const [i, color] of ["#65788e", "#d5b485", "#828c63"].entries()) {
+        const volume = box(root, 0, 1.32 + i * 0.08, 0.04, 0.53, 0.075, 0.36, color);
+        if (i === 2) {
+          volume.userData.dynamic = true;
+          cabinetBooks.set(item.id, volume);
+        }
       }
       for (const side of [-1, 1]) {
         const door = group(root, side * 0.59, 0, 0.34);
@@ -667,13 +722,13 @@ export function createOfficeScene({ container, onSelect }) {
         );
     } else if (kind === "tool-cart") {
       // A freestanding drawer trolley with casters, a shallow tray and a handled tool.
-      for (const x of [-0.24, 0.24]) for (const z of [-0.31, 0.31])
-        oval(root, x, 0.11, z, 0.09, 0.11, 0.09, '#404849');
-      box(root, 0, 0.55, 0, w, 0.72, d, '#517b78');
-      for (const y of [0.42, 0.68]) box(root, w / 2, y, 0, 0.05, 0.045, 0.44, '#c2ceca');
-      box(root, 0, 0.94, 0, w, 0.08, d, '#495957');
-      box(root, 0.07, 1.01, 0, 0.05, 0.045, 0.38, '#c9d1cf');
-      box(root, 0.07, 1.02, 0.18, 0.10, 0.07, 0.19, '#d2965f');
+      for (const x of [-0.24, 0.24])
+        for (const z of [-0.31, 0.31]) oval(root, x, 0.11, z, 0.09, 0.11, 0.09, "#404849");
+      box(root, 0, 0.55, 0, w, 0.72, d, "#517b78");
+      for (const y of [0.42, 0.68]) box(root, w / 2, y, 0, 0.05, 0.045, 0.44, "#c2ceca");
+      box(root, 0, 0.94, 0, w, 0.08, d, "#495957");
+      box(root, 0.07, 1.01, 0, 0.05, 0.045, 0.38, "#c9d1cf");
+      box(root, 0.07, 1.02, 0.18, 0.1, 0.07, 0.19, "#d2965f");
     } else if (kind === "extinguisher") {
       box(root, -0.16, 0.65, 0, 0.14, 0.47, 0.23, "#555c59");
       cylinder(root, 0, 0.59, 0, 0.18, 0.68, "#c93d34");
@@ -681,10 +736,10 @@ export function createOfficeScene({ container, onSelect }) {
       cylinder(root, 0, 1.05, 0, 0.065, 0.13, "#626a68");
       box(root, 0, 1.14, 0.05, 0.09, 0.06, 0.26, "#373e40");
       box(root, 0.175, 0.64, 0, 0.015, 0.24, 0.16, "#f7edcf");
-      cylinder(root, 0, 0.82, -0.20, 0.032, 0.41, "#343d40");
+      cylinder(root, 0, 0.82, -0.2, 0.032, 0.41, "#343d40");
     } else if (kind === "waste-bin") {
       cylinder(root, 0, 0.34, 0, 0.23, 0.66, "#657b77", 0.29);
-      cylinder(root, 0, 0.68, 0, 0.30, 0.07, "#879a94");
+      cylinder(root, 0, 0.68, 0, 0.3, 0.07, "#879a94");
       cylinder(root, 0, 0.718, 0, 0.24, 0.012, "#303e40");
     } else if (kind === "water") {
       box(root, 0, 0.55, 0, 0.57, 1.1, 0.56, "#dae5df");
@@ -711,28 +766,28 @@ export function createOfficeScene({ container, onSelect }) {
       if (kind === "workshop") {
         // Tabletop props share the workbench's existing station.
         const shredder = group(root, -0.04, 1.1, -0.52, 0.35);
-        box(shredder, 0, 0.19, 0, 0.42, 0.38, 0.27, '#788884');
-        box(shredder, 0, 0.41, 0, 0.46, 0.08, 0.31, '#475454');
-        box(shredder, 0, 0.452, 0, 0.32, 0.01, 0.032, '#222d30');
-        box(shredder, 0, 0.51, -0.01, 0.25, 0.13, 0.012, '#efece4').rotation.x = -0.12;
+        box(shredder, 0, 0.19, 0, 0.42, 0.38, 0.27, "#788884");
+        box(shredder, 0, 0.41, 0, 0.46, 0.08, 0.31, "#475454");
+        box(shredder, 0, 0.452, 0, 0.32, 0.01, 0.032, "#222d30");
+        box(shredder, 0, 0.51, -0.01, 0.25, 0.13, 0.012, "#efece4").rotation.x = -0.12;
         const vise = group(root, 0.19, 1.1, -0.01, 0.16);
-        box(vise, 0, 0.035, 0, 0.22, 0.07, 0.21, '#536164');
-        box(vise, 0, 0.095, 0, 0.27, 0.07, 0.13, '#984f42');
+        box(vise, 0, 0.035, 0, 0.22, 0.07, 0.21, "#536164");
+        box(vise, 0, 0.095, 0, 0.27, 0.07, 0.13, "#984f42");
         for (const x of [-0.09, 0.09]) {
-          box(vise, x, 0.14, 0, 0.07, 0.12, 0.19, '#984f42');
-          box(vise, x, 0.205, 0, 0.07, 0.022, 0.20, '#b9c4c4');
+          box(vise, x, 0.14, 0, 0.07, 0.12, 0.19, "#984f42");
+          box(vise, x, 0.205, 0, 0.07, 0.022, 0.2, "#b9c4c4");
         }
-        cylinder(vise, 0.15, 0.10, 0, 0.033, 0.09, '#586363').rotation.z = Math.PI / 2;
-        box(vise, 0.19, 0.10, 0, 0.023, 0.17, 0.023, '#b9c4c4').rotation.x = 0.4;
-        pencil(root, -0.13, 1.1, 0.92, 0.73, '#cca14f');
-        pencil(root,  0.01, 1.1, 0.89, 0.50, '#748d91');
-        pencil(root,  0.14, 1.1, 0.95, 0.87, '#b77868');
+        cylinder(vise, 0.15, 0.1, 0, 0.033, 0.09, "#586363").rotation.z = Math.PI / 2;
+        box(vise, 0.19, 0.1, 0, 0.023, 0.17, 0.023, "#b9c4c4").rotation.x = 0.4;
+        pencil(root, -0.13, 1.1, 0.92, 0.73, "#cca14f");
+        pencil(root, 0.01, 1.1, 0.89, 0.5, "#748d91");
+        pencil(root, 0.14, 1.1, 0.95, 0.87, "#b77868");
         const cameraProp = group(root, 0.04, 1.1, 0.45, 0.48);
         cameraProp.scale.setScalar(1.2);
-        box(cameraProp, 0, 0.085, 0, 0.27, 0.17, 0.11, '#444d52');
-        box(cameraProp, -0.055, 0.183, 0, 0.09, 0.033, 0.08, '#616b70');
-        cylinder(cameraProp, 0.025, 0.09, 0.085, 0.073, 0.09, '#282d32').rotation.x = Math.PI / 2;
-        cylinder(cameraProp, 0.025, 0.09, 0.135, 0.051, 0.012, '#486370').rotation.x = Math.PI / 2;
+        box(cameraProp, 0, 0.085, 0, 0.27, 0.17, 0.11, "#444d52");
+        box(cameraProp, -0.055, 0.183, 0, 0.09, 0.033, 0.08, "#616b70");
+        cylinder(cameraProp, 0.025, 0.09, 0.085, 0.073, 0.09, "#282d32").rotation.x = Math.PI / 2;
+        cylinder(cameraProp, 0.025, 0.09, 0.135, 0.051, 0.012, "#486370").rotation.x = Math.PI / 2;
       } else {
         box(root, -0.2, 1.75, 0, 0.12, 1.4, d, "#9baaa0");
         box(root, 0.08, 1.2, 0, 0.35, 0.18, 0.45, "#526366");
@@ -750,7 +805,8 @@ export function createOfficeScene({ container, onSelect }) {
     const fixture = mesh(cubeGeometry, fixtureMaterial, scene, x, 2.51, 0.38);
     fixture.scale.set(0.95, 0.08, 0.19);
   }
-  const warmLamp = new THREE.Color('#ffd49b'), daylightLamp = new THREE.Color('#f4faff');
+  const warmLamp = new THREE.Color("#ffd49b"),
+    daylightLamp = new THREE.Color("#f4faff");
   const hemi = new THREE.HemisphereLight("#cdddec", "#a38c75", 2);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight("#ffe1b3", 2.4);
@@ -774,17 +830,20 @@ export function createOfficeScene({ container, onSelect }) {
   }
   // Four perimeter zones and one center, all at the same ceiling height.
   for (const [x, z] of [
-    [3.2, 1.9],   // Whiteboard.
-    [10.9, 2.5],  // Printer and meeting-room approach.
-    [1.9, 12.2],  // Left filing cabinet.
+    [3.2, 1.9], // Whiteboard.
+    [10.9, 2.5], // Printer and meeting-room approach.
+    [1.9, 12.2], // Left filing cabinet.
     [10.9, 12.2], // Exit desk, with overlap toward the aquarium.
-    [6.5, 6.8],   // Center of the workspace rug.
-  ]) lamps.push(roomLight(x, 4.1, z, 13));
+    [6.5, 6.8], // Center of the workspace rug.
+  ])
+    lamps.push(roomLight(x, 4.1, z, 13));
   const meetingLight = roomLight(16.5, 3.5, 3, 10);
   cylinder(scene, 19.2, 0.07, 10.6, 0.28, 0.1, "#625d52");
   cylinder(scene, 19.2, 1.15, 10.6, 0.035, 2.2, "#625d52");
   const shade = cylinder(scene, 19.2, 2.24, 10.6, 0.42, 0.4, "#f2d7a8", 0.26);
   const loungeLight = roomLight(shade.position.x, shade.position.y - 0.24, shade.position.z, 8);
+  shade.material = shade.material.clone();
+  owned.add(shade.material);
   shade.material.emissive.set("#ffcc88");
 
   // Batch repeated opaque furniture once. Keep glass, doors, fish and status surfaces independent.
@@ -813,7 +872,12 @@ export function createOfficeScene({ container, onSelect }) {
   }
 
   // The embedded and full views of one office share a simulated forecast.
-  const weatherScene = createWeatherScene(THREE, scene, location.pathname.replace(/^\/embed\//, '/'), camera);
+  const weatherScene = createWeatherScene(
+    THREE,
+    scene,
+    location.pathname.replace(/^\/embed\//, "/"),
+    camera,
+  );
 
   function makeActor(data) {
     const variation = data.avatar_variation ?? null;
@@ -855,14 +919,14 @@ export function createOfficeScene({ container, onSelect }) {
     box(book, 0, -0.045, 0, 0.63, 0.035, 0.36, "#678c9a");
     const pageHinge = group(book, 0, 0.046, 0);
     box(pageHinge, 0.14, 0, 0, 0.28, 0.014, 0.32, "#fff5db");
-    const mouse = oval(body, -.50, 1.0, .54, .068, .035, .093, '#505d68');
-    const looseSheet = box(body, -.1, 1.008, .43, .42, .018, .31, '#c4d3d8');
+    const mouse = oval(body, -0.5, 1.0, 0.54, 0.068, 0.035, 0.093, "#505d68");
+    const looseSheet = box(body, -0.1, 1.008, 0.43, 0.42, 0.018, 0.31, "#c4d3d8");
     const paper = box(body, 0, 1.02, 0.37, 0.47, 0.025, 0.36, "#f5eddb");
     const phone = handset(body, 0.36, 1.47, 0.05);
     phone.scale.setScalar(0.65);
     phone.rotation.z = Math.PI / 2;
     const cup = cylinder(body, 0.31, 1.13, 0.3, 0.1, 0.19, "#e4c594");
-    const tablet = box(body, 0, 1.05, 0.35, 0.42, 0.035, 0.30, '#527580');
+    const tablet = box(body, 0, 1.05, 0.35, 0.42, 0.035, 0.3, "#527580");
     tablet.rotation.x = -0.38;
     for (const prop of [book, paper, phone, cup, tablet, mouse, looseSheet]) prop.visible = false;
     return {
@@ -881,7 +945,9 @@ export function createOfficeScene({ container, onSelect }) {
       bulb,
       book,
       pageHinge,
-      paper, mouse, looseSheet,
+      paper,
+      mouse,
+      looseSheet,
       phone,
       cup,
       tablet,
@@ -929,25 +995,33 @@ export function createOfficeScene({ container, onSelect }) {
   container.append(hud);
   const caption = document.createElement("div");
   caption.className = "scene-caption";
-  const hint = document.createElement('span');
-  hint.className = 'stage-hint';
-  hint.textContent = 'Drag to orbit · Scroll to zoom · Click an agent';
-  const footer = document.createElement('div');
-  footer.className = 'scene-footer';
+  const hint = document.createElement("span");
+  hint.className = "stage-hint";
+  hint.textContent = "Drag to orbit · Scroll to zoom · Click an agent";
+  const footer = document.createElement("div");
+  footer.className = "scene-footer";
   footer.append(caption, hint);
   container.append(footer);
   let captionText = "";
   function updateCaption() {
     const actor = simulation.actors.get(selectedId);
     const data = actor?.data;
-    let text = `${simulation.actors.size} ${simulation.actors.size === 1 ? 'agent' : 'agents'} · Select an avatar for details`;
+    let text = `${simulation.actors.size} ${simulation.actors.size === 1 ? "agent" : "agents"} · Select an avatar for details`;
     if (data) {
-      const kind = data.kind || '';
-      const harness = ({ pi:'Pi', opencode:'OpenCode', sdk:'SDK' })[kind.toLowerCase()] ?? kind;
+      const kind = data.kind || "";
+      const harness = { pi: "Pi", opencode: "OpenCode", sdk: "SDK" }[kind.toLowerCase()] ?? kind;
       const presence = data.presence ?? {};
-      const state = ({ online:'Online', stale:'No signal', offline:'Offline', lobby:'Not yet reporting' })[presence.state] ?? 'Not yet reporting';
-      const activity = presence.state !== 'online' ? 'No current activity' : data.signal ? stationActivity(data).label : presence.activity || presence.task || stationActivity(data).label;
-      text = `Selected: ${harness ? harness + ' ' : ''}Session · ${data.name} · ${state} · ${actor.mode === 'waiting' ? 'Waiting for a free station · ' : actor.mode === 'blocked' ? 'Route unavailable · ' : ''}${activity}`;
+      const state =
+        { online: "Online", stale: "No signal", offline: "Offline", lobby: "Not yet reporting" }[
+          presence.state
+        ] ?? "Not yet reporting";
+      const activity =
+        presence.state !== "online"
+          ? "No current activity"
+          : data.signal
+            ? stationActivity(data).label
+            : presence.activity || presence.task || stationActivity(data).label;
+      text = `Selected: ${harness ? harness + " " : ""}Session · ${data.name} · ${state} · ${actor.mode === "waiting" ? "Waiting for a free station · " : actor.mode === "blocked" ? "Route unavailable · " : ""}${activity}`;
     }
     if (text !== captionText) {
       caption.textContent = text;
@@ -973,7 +1047,7 @@ export function createOfficeScene({ container, onSelect }) {
     hemi.intensity = mood.fill;
     sun.intensity = mood.sun;
     sun.position.set(mood.sunX, mood.sunY, -8);
-    sun.color.set(`rgb(${mood.lightColor.join(',')})`).lerp(daylightLamp, mood.daylight * 0.78);
+    sun.color.set(`rgb(${mood.lightColor.join(",")})`).lerp(daylightLamp, mood.daylight * 0.78);
     for (const lamp of lamps) lamp.color.copy(warmLamp).lerp(daylightLamp, mood.daylight);
     fixtureMaterial.color.copy(lamps[0].color);
     fixtureMaterial.emissive.copy(lamps[0].color);
@@ -1151,7 +1225,7 @@ export function createOfficeScene({ container, onSelect }) {
     model.root.position.set(actor.position.x, 0, actor.position.z);
     model.root.rotation.y = actor.angle;
     // Signal loss freezes navigation. Do not straighten legs through an occupied seat.
-    if (actor.mode !== 'stale') model.seated = actor.mode === 'seated';
+    if (actor.mode !== "stale") model.seated = actor.mode === "seated";
     const seated = model.seated;
     const moving = actor.mode === "walking";
     const active = actor.data.presence?.state === "online";
@@ -1163,49 +1237,115 @@ export function createOfficeScene({ container, onSelect }) {
       ["seated", "standing"].includes(actor.mode) &&
       actor.target &&
       Math.hypot(actor.position.x - actor.target.x, actor.position.z - actor.target.z) < 0.001;
-    const alternate = !!actor.tripTarget && actor.target === actor.tripTarget && actor.workSignal === actor.data.signal?.id;
-    const rules = arrived && !actor.ambient && !actor.attention && !actor.finalStop &&
-      !['waiting','standby','inactive','human-waiting','none'].includes(activity.action) && workVariants(actor.data);
+    const alternate =
+      !!actor.tripTarget &&
+      actor.target === actor.tripTarget &&
+      actor.workSignal === actor.data.signal?.id;
+    const rules =
+      arrived &&
+      !actor.ambient &&
+      !actor.attention &&
+      !actor.finalStop &&
+      !["waiting", "standby", "inactive", "human-waiting", "none"].includes(activity.action) &&
+      workVariants(actor.data);
     const selected = actor.data.signal?.variant;
-    const variant = rules && (selected ? atStation(rules.selections.get(selected),actor.target) :
-      atStation(alternate ? rules.work_trip : rules.working,actor.target,model.phase) || atStation(rules.overflow,actor.target,model.phase));
+    const variant =
+      rules &&
+      (selected
+        ? atStation(rules.selections.get(selected), actor.target)
+        : atStation(alternate ? rules.work_trip : rules.working, actor.target, model.phase) ||
+          atStation(rules.overflow, actor.target, model.phase));
     // The sender describes the work; the occupied object determines the hands/props.
     // A desk can also remain visible during room hysteresis. Never type in transit or on a sofa.
-    const toolKeyboard = !selected && arrived && ['desk','intern-desk'].includes(actor.target.room) && seated &&
-      actor.data.signal?.action === 'use_tools' && ['tools','none'].includes(activity.action);
-    const toolStation = arrived && !selected && activity.action==='tools' && ['library','printer'].includes(actor.target.id);
-    const childAtDesk = arrived && seated && actor.data.actorKind==='subagent' && actor.room==='intern-desk' && ['desk','intern-desk'].includes(actor.target.room);
-    const interacting = arrived && (childAtDesk || toolStation || variant || (!(selected && rules) && (toolKeyboard || alternate || servesRoom(actor.target, activity.action === 'other' ? 'other' : actor.data.presence?.room))));
+    const toolKeyboard =
+      !selected &&
+      arrived &&
+      ["desk", "intern-desk"].includes(actor.target.room) &&
+      seated &&
+      actor.data.signal?.action === "use_tools" &&
+      ["tools", "none"].includes(activity.action);
+    const toolStation =
+      arrived &&
+      !selected &&
+      activity.action === "tools" &&
+      ["library", "printer"].includes(actor.target.id);
+    const childAtDesk =
+      arrived &&
+      seated &&
+      actor.data.actorKind === "subagent" &&
+      actor.room === "intern-desk" &&
+      ["desk", "intern-desk"].includes(actor.target.room);
+    const interacting =
+      arrived &&
+      (childAtDesk ||
+        toolStation ||
+        variant ||
+        (!(selected && rules) &&
+          (toolKeyboard ||
+            alternate ||
+            servesRoom(
+              actor.target,
+              activity.action === "other" ? "other" : actor.data.presence?.room,
+            ))));
     const cue = eventCue(actor.data);
-    let action = cue?.kind === "error" ? "error" : variant ? variant.pose : toolKeyboard ? 'typing' : interacting ? activity.action : "none";
-    if(cue?.kind!=='error' && toolStation) action=actor.target.id==='library' ? 'reading' : 'output';
-    if(cue?.kind!=='error' && childAtDesk && ['typing','none','waiting'].includes(action)) action='typing';
-    if (arrived && actor.finalStop) action = actor.finalStop === 'printer' ? 'output' : 'communication';
-    if (!variant && interacting && actor.target.object?.startsWith("archive") && action === "reading")
+    let action =
+      cue?.kind === "error"
+        ? "error"
+        : variant
+          ? variant.pose
+          : toolKeyboard
+            ? "typing"
+            : interacting
+              ? activity.action
+              : "none";
+    if (cue?.kind !== "error" && toolStation)
+      action = actor.target.id === "library" ? "reading" : "output";
+    if (cue?.kind !== "error" && childAtDesk && ["typing", "none", "waiting"].includes(action))
+      action = "typing";
+    if (arrived && actor.finalStop)
+      action = actor.finalStop === "printer" ? "output" : "communication";
+    if (
+      !variant &&
+      interacting &&
+      actor.target.object?.startsWith("archive") &&
+      action === "reading"
+    )
       action = "output";
     const ambient = actor.ambient && arrived && ambientObjects[actor.target.object];
     if (ambient) action = ambient[0];
-    else if (action === 'break' && ['coffee','water'].includes(actor.target?.object)) action = 'pour';
-    if (action === 'other') action = ambientObjects[actor.target.object]?.[0] ?? 'watching';
-    const portable = action === 'portable';
+    else if (action === "break" && ["coffee", "water"].includes(actor.target?.object))
+      action = "pour";
+    if (action === "other") action = ambientObjects[actor.target.object]?.[0] ?? "watching";
+    const portable = action === "portable";
     model.tablet.visible = portable;
-    if (action === 'sorting' && !cabinetBooks.has(actor.target?.object)) action='none';
-    const sortingBeat = action==='sorting' && !reduced.matches ? (1-Math.cos(time*2.4))*.5 : 0;
+    if (action === "sorting" && !cabinetBooks.has(actor.target?.object)) action = "none";
+    const sortingBeat =
+      action === "sorting" && !reduced.matches ? (1 - Math.cos(time * 2.4)) * 0.5 : 0;
     model.stationAction = action;
     let activityText = activity.label;
     if (active && !interacting) activityText = `Preparing · ${activity.label}`;
-    if (portable) activityText = 'Writing · Overflow Spot';
-    if (moving) activityText = (alternate || actor.workReturning) ? activity.label : `Walking · ${activity.label}`;
-    const stationWait = active && actor.mode === 'waiting' && !!workVariants(actor.data) && !actor.holdingIntent && !actor.path.length;
-    if (actor.mode === 'waiting') activityText = stationWait ? `${activity.label} · Waiting for Station` : 'Waiting for Station';
-    if(childAtDesk && activity.action==='waiting') activityText='Active Subagent Run';
-    if(actor.mode==='yielding') activityText='Waiting for a Clear Path';
+    if (portable) activityText = "Writing · Overflow Spot";
+    if (moving)
+      activityText =
+        alternate || actor.workReturning ? activity.label : `Walking · ${activity.label}`;
+    const stationWait =
+      active &&
+      actor.mode === "waiting" &&
+      !!workVariants(actor.data) &&
+      !actor.holdingIntent &&
+      !actor.path.length;
+    if (actor.mode === "waiting")
+      activityText = stationWait
+        ? `${activity.label} · Waiting for Station`
+        : "Waiting for Station";
+    if (childAtDesk && activity.action === "waiting") activityText = "Active Subagent Run";
+    if (actor.mode === "yielding") activityText = "Waiting for a Clear Path";
     if (actor.mode === "blocked") activityText = "Route Unavailable";
     if (actor.ambient)
       activityText = `Ambient · ${moving ? "Walking" : ambient ? ambient[1] : "Standby"}`;
-    if (actor.finalStop) activityText = 'Final Response';
+    if (actor.finalStop) activityText = "Final Response";
     if (cue) activityText = cue.label;
-    if(actor.leaving) activityText='Leaving Office';
+    if (actor.leaving) activityText = "Leaving Office";
     model.cue = cue?.kind ?? null;
     model.bulb.visible = cue?.kind === "planning";
     model.mouth.scale.y = cue?.kind === "error" ? 0.08 : 0.025;
@@ -1240,38 +1380,56 @@ export function createOfficeScene({ container, onSelect }) {
       cue?.kind !== "error";
     // A finished call, an idle heartbeat or a held route is not evidence of a long-running tool.
     const signal = actor.data.signal;
-    const longWork = eligible && signal?.type === 'tool.start' &&
-      (action === 'tools' || (action === 'typing' && (toolKeyboard || writingSignal(signal))));
+    const longWork =
+      eligible &&
+      signal?.type === "tool.start" &&
+      (action === "tools" || (action === "typing" && (toolKeyboard || writingSignal(signal))));
     // A sustained failure can move in place even without a usable station. It is not recovery.
-    const restingError = cue?.kind === 'error' && !reduced.matches && !moving &&
-      !actor.holdingIntent && !actor.path.length;
-    const poseAction = longWork ? (action === 'tools' ? 'bench-active' : 'keyboard-active') : action;
+    const restingError =
+      cue?.kind === "error" &&
+      !reduced.matches &&
+      !moving &&
+      !actor.holdingIntent &&
+      !actor.path.length;
+    const poseAction = longWork
+      ? action === "tools"
+        ? "bench-active"
+        : "keyboard-active"
+      : action;
     const { kind, amount } = model.poseAccent(
       time,
-      restingError ? 'error-rest' : stationWait && !reduced.matches ? 'station-wait' : eligible ? poseAction : 'none',
-      restingError || stationWait ? (seated ? 'seated' : 'standing') : actor.mode,
-      restingError || longWork ? signal.id : actor.data.runId ?? signal?.run_id,
+      restingError
+        ? "error-rest"
+        : stationWait && !reduced.matches
+          ? "station-wait"
+          : eligible
+            ? poseAction
+            : "none",
+      restingError || stationWait ? (seated ? "seated" : "standing") : actor.mode,
+      restingError || longWork ? signal.id : (actor.data.runId ?? signal?.run_id),
       actor.data.presence?.task,
-      eligible && variant && action === variant.pose && signal?.type !== 'tool.end' ? variant.accents : undefined,
+      eligible && variant && action === variant.pose && signal?.type !== "tool.end"
+        ? variant.accents
+        : undefined,
     );
     model.accent = kind;
     model.head.rotation.x = (model.waving ? -0.25 : 0) + (kind === "nod" ? 0.24 * amount : 0);
     model.head.rotation.z = kind === "tilt" ? 0.25 * amount : 0;
-    if (kind === "glance" || kind === 'scan') model.head.rotation.y += 0.28 * amount;
-    if (kind === 'reach' || kind === 'adjust') model.head.rotation.x += 0.16 * amount;
+    if (kind === "glance" || kind === "scan") model.head.rotation.y += 0.28 * amount;
+    if (kind === "reach" || kind === "adjust") model.head.rotation.x += 0.16 * amount;
     model.book.visible = action === "reading";
     model.pageHinge.rotation.z =
       model.book.visible && !reduced.matches
         ? Math.PI * Math.min(1, ((time + model.phase) % 5) / 1.2)
         : 0.12;
     const slide = reduced.matches ? 0 : Math.sin(time * 2.1 + model.phase);
-    const arranging = action === 'arranging';
-    model.paper.visible = arranging || action === 'output';
+    const arranging = action === "arranging";
+    model.paper.visible = arranging || action === "output";
     model.looseSheet.visible = arranging;
-    model.paper.position.x = arranging ? .09 + slide*.11 : 0;
-    model.paper.rotation.y = arranging ? slide*.12 : 0;
-    model.mouse.visible = action === 'mouse';
-    model.mouse.position.x = -.50 + slide*.045;
+    model.paper.position.x = arranging ? 0.09 + slide * 0.11 : 0;
+    model.paper.rotation.y = arranging ? slide * 0.12 : 0;
+    model.mouse.visible = action === "mouse";
+    model.mouse.position.x = -0.5 + slide * 0.045;
     model.phone.visible = action === "communication";
     model.cup.visible = ["break", "watering", "pour"].includes(action);
     model.cup.rotation.z = action === "watering" ? -0.6 : 0;
@@ -1281,9 +1439,10 @@ export function createOfficeScene({ container, onSelect }) {
     const swing = moving && !reduced.matches ? Math.sin(time * 9 + model.phase) * 0.5 : 0;
     model.baseHeight += ((seated ? -0.05 : 0.04) - model.baseHeight) * Math.min(1, dt * 10);
     model.body.position.y = model.baseHeight + (kind === "hop" ? 0.23 * amount : 0);
-    model.body.rotation.x = (seated ? 0.04 : 0) + (kind === "lean" ? 0.12 * amount : 0) + sortingBeat*.13;
+    model.body.rotation.x =
+      (seated ? 0.04 : 0) + (kind === "lean" ? 0.12 * amount : 0) + sortingBeat * 0.13;
     model.body.rotation.z = cue?.kind === "error" ? 0.08 : kind === "stamp" ? -0.09 * amount : 0;
-    if (kind === 'reach' || kind === 'adjust') model.body.rotation.x += 0.19 * amount;
+    if (kind === "reach" || kind === "adjust") model.body.rotation.x += 0.19 * amount;
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? 1 : -1;
       const typing =
@@ -1299,38 +1458,42 @@ export function createOfficeScene({ container, onSelect }) {
       let arm = -swing * side * 0.7;
       if (action === "typing") arm = -1.25 + typing;
       if (action === "reading" || action === "output") arm = -1.1 + gesture * side;
-      if (action === 'mouse') arm = i===0 ? -1.24 + gesture*.35 : -.52;
-      if (arranging) arm = -1.18 + side*.12*slide;
-      if (action === 'inspecting' && i===1) arm = -1.91 + gesture;
-      if (action === 'portable') arm = -1.31 + (i === 1 ? gesture : 0);
-      if (action === 'sorting') arm = -1.05 - (i===1 ? sortingBeat : 1-sortingBeat)*.59;
+      if (action === "mouse") arm = i === 0 ? -1.24 + gesture * 0.35 : -0.52;
+      if (arranging) arm = -1.18 + side * 0.12 * slide;
+      if (action === "inspecting" && i === 1) arm = -1.91 + gesture;
+      if (action === "portable") arm = -1.31 + (i === 1 ? gesture : 0);
+      if (action === "sorting") arm = -1.05 - (i === 1 ? sortingBeat : 1 - sortingBeat) * 0.59;
       if (action === "tools") arm = -1.15 + gesture * side * 2;
-      if ((action === 'planning' || action === 'writing') && i === 1) arm = -1.9 + gesture;
+      if ((action === "planning" || action === "writing") && i === 1) arm = -1.9 + gesture;
       if (action === "communication" && i === 1) arm = -2.35;
       if (model.cup.visible && i === 1) arm = (action === "pour" ? -1.4 : -1.7) + gesture;
       if (action === "meeting") arm = -0.55 + gesture * side;
       if (cue?.kind === "error") arm = -2.1;
       if (action === "human-waiting" && i === 1) arm = -2.85;
       const wavingArm = action === "human-waiting" && i === 1;
-      if (kind === 'reach' && i === 1) arm -= 0.68 * amount;
-      if (kind === 'adjust') arm += (i === 1 ? -0.38 : 0.16) * amount;
+      if (kind === "reach" && i === 1) arm -= 0.68 * amount;
+      if (kind === "adjust") arm += (i === 1 ? -0.38 : 0.16) * amount;
       model.arms[i].rotation.z = wavingArm
         ? 0.45 + gesture * 2
         : action === "planning" && i === 1
           ? 0.12 + gesture * 3
           : 0;
-      if (i===0 && action==='mouse') model.arms[i].rotation.z = -.16 + slide*.16;
-      if (arranging) model.arms[i].rotation.z = side*.16 + slide*.22;
-      if (action==='inspecting' && i===1) model.arms[i].rotation.z = .18 + slide*.17;
-      if (i === 1 && (kind === 'mouse' || kind === 'reach')) model.arms[i].rotation.z += 0.48 * amount;
-      if (kind === 'adjust' && i === 1) model.arms[i].rotation.z += Math.sin(time * 6) * 0.35 * amount;
+      if (i === 0 && action === "mouse") model.arms[i].rotation.z = -0.16 + slide * 0.16;
+      if (arranging) model.arms[i].rotation.z = side * 0.16 + slide * 0.22;
+      if (action === "inspecting" && i === 1) model.arms[i].rotation.z = 0.18 + slide * 0.17;
+      if (i === 1 && (kind === "mouse" || kind === "reach"))
+        model.arms[i].rotation.z += 0.48 * amount;
+      if (kind === "adjust" && i === 1)
+        model.arms[i].rotation.z += Math.sin(time * 6) * 0.35 * amount;
       model.arms[i].position.y = wavingArm ? 1.35 : 1.12;
       const [sleeve, hand] = model.arms[i].children;
       sleeve.position.y = wavingArm ? -0.36 : -0.14;
       sleeve.scale.y = wavingArm ? 0.44 : 0.23;
       hand.position.y = wavingArm ? -0.82 : -0.34;
       model.arms[i].rotation.x = arm;
-      model.arms[i].position.z = (['typing','mouse','arranging'].includes(action) ? 0.12 : 0) + (kind === 'reach' && i === 1 ? 0.16 * amount : 0);
+      model.arms[i].position.z =
+        (["typing", "mouse", "arranging"].includes(action) ? 0.12 : 0) +
+        (kind === "reach" && i === 1 ? 0.16 * amount : 0);
     }
     model.ring.material.opacity = actor.data.id === selectedId ? 1 : active ? 0.65 : 0.15;
     model.label.material.opacity = active ? 1 : 0.9;
@@ -1363,7 +1526,12 @@ export function createOfficeScene({ container, onSelect }) {
       };
     });
     for (const model of models) {
-      const status = model.root.userData.agentId === selectedId || attention(model) || model.activityText === 'Final Response' || model.activityText === 'Other Activity' || model.activityText === 'Compacting Context';
+      const status =
+        model.root.userData.agentId === selectedId ||
+        attention(model) ||
+        model.activityText === "Final Response" ||
+        model.activityText === "Other Activity" ||
+        model.activityText === "Compacting Context";
       for (const sprite of [model.label, model.activityLabel]) {
         sprite.scale.set((sprite.material.map.image.width / 3) * unit, 20 * unit, 1);
       }
@@ -1406,12 +1574,17 @@ export function createOfficeScene({ container, onSelect }) {
 
   function syncScreens() {
     for (const [id, screen] of screens) {
-      const occupant = [...simulation.actors.values()].find(
-        (actor) =>
+      let occupant = null;
+      for (const actor of simulation.actors.values()) {
+        if (
           actor.target?.object === id &&
           actor.mode === "seated" &&
-          stationActivity(actor.data).action === "typing",
-      );
+          stationActivity(actor.data).action === "typing"
+        ) {
+          occupant = actor;
+          break;
+        }
+      }
       const profile = occupant
         ? ["code", "document", "chart"][(hash(occupant.data.id) + Math.floor(time / 8)) % 3]
         : "idle";
@@ -1465,9 +1638,12 @@ export function createOfficeScene({ container, onSelect }) {
     syncScreens();
     syncRelationships();
     for (const [id, model] of actors) {
-      const actor=simulation.actors.get(id);
-      if(actor) animateActor(model, actor, dt);
-      else {destroyActor(model);actors.delete(id);}
+      const actor = simulation.actors.get(id);
+      if (actor) animateActor(model, actor, dt);
+      else {
+        destroyActor(model);
+        actors.delete(id);
+      }
     }
     syncStationProps(dt);
     if (!reduced.matches)
@@ -1536,8 +1712,11 @@ export function createOfficeScene({ container, onSelect }) {
     syncRelationships();
     updateCaption();
   }
+  const open = new Set(),
+    sorting = new Set();
   function syncStationProps(dt) {
-    const open = new Set(), sorting = new Set();
+    open.clear();
+    sorting.clear();
     let writer,
       printing = false;
     for (const stream of drinkStreams.values()) stream.visible = false;
@@ -1551,7 +1730,10 @@ export function createOfficeScene({ container, onSelect }) {
         stream.visible = reduced.matches || (time + model.phase) % 5 < 3;
       }
       if (model.stationAction === "planning" && object === "whiteboard") writer = actor.data;
-      if (model.stationAction === 'sorting') { open.add(object); sorting.add(object); }
+      if (model.stationAction === "sorting") {
+        open.add(object);
+        sorting.add(object);
+      }
       if (model.stationAction === "output") {
         if (object === "printer") printing = true;
         else open.add(object);
@@ -1561,9 +1743,9 @@ export function createOfficeScene({ container, onSelect }) {
       const goal = open.has(door.userData.station) ? door.userData.side * 1.2 : 0;
       door.rotation.y += (goal - door.rotation.y) * (reduced.matches ? 1 : Math.min(1, dt * 6));
     }
-    for (const [id,book] of cabinetBooks) {
-      const beat = sorting.has(id) && !reduced.matches ? (1-Math.cos(time*2.4))*.5 : 0;
-      book.position.set(beat*.21,1.48+beat*.12,.04+beat*.25);
+    for (const [id, book] of cabinetBooks) {
+      const beat = sorting.has(id) && !reduced.matches ? (1 - Math.cos(time * 2.4)) * 0.5 : 0;
+      book.position.set(beat * 0.21, 1.48 + beat * 0.12, 0.04 + beat * 0.25);
     }
     printerSheet.visible = printing;
     printerSheet.position.z = reduced.matches
@@ -1618,7 +1800,10 @@ export function createOfficeScene({ container, onSelect }) {
         weather: weatherScene.inspect(),
         boardMarks: boardMarks.filter((mark) => mark.visible).length,
         printing: printerSheet.visible,
-        sortedBookOffset: Math.max(0,...Array.from(cabinetBooks.values(), book=>book.position.x)),
+        sortedBookOffset: Math.max(
+          0,
+          ...Array.from(cabinetBooks.values(), (book) => book.position.x),
+        ),
         archiveOpen: cabinetDoors.some((door) => Math.abs(door.rotation.y) > 0.5),
         windowOpacity: windowMat.opacity,
         staticBatches: staticBatches.length,

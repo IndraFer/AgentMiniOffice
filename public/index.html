@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
     <title>AgentMiniOffice</title>
     <meta name="description" content="Watch your coding agents at work in a self-hosted virtual office. Follow live activity on the 2D board or step inside the 3D office." />
     <link rel="icon" type="image/png" sizes="16x16" href="/img/favicon-16.png" />
@@ -78,7 +79,10 @@
               <ul id="projectActivity" class="project-list"></ul>
             </section>
           </div>
-          <aside class="panel" id="detail" aria-label="Agent detail" aria-live="polite"></aside>
+          <aside class="panel" id="detail" aria-label="Agent detail" aria-live="polite">
+            <div id="detailAgents"></div>
+            <section id="officeCommand" class="office-command" aria-label="Quick command" hidden></section>
+          </aside>
         </div>
 
         <footer class="page-foot">
@@ -86,6 +90,11 @@
           <span>REST Contract: docs/CONTRACT.md</span>
         </footer>
       </main>
+      <div id="kanbanSheet" class="sheet-backdrop" hidden>
+        <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="kanbanSheetTitle">
+          <div id="kanbanSheetBody" class="sheet-inner"></div>
+        </section>
+      </div>
     </div>
 
     <!-- Dashboard, auth screens, and first run setup are rendered here. -->

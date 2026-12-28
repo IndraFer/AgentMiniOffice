@@ -5,6 +5,20 @@ project and its Hermes connector follow the [versioning policy](CONTRIBUTING.md#
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+### Added
+
+- Added a member-only **Quick Command** panel inside the visual office detail rail for one-way task dispatch and live result viewing without leaving the 3D/2D view.
+- Added a member-only **bottom slide-up Task Board (Kanban) sheet** accessible from the appbar `Tasks` button or the `Pending Tasks` stat card, with agent filtering, Add Task, Cancel, and Reassign controls.
+- Added Dashboard UI under Office Access → Share Office to list and revoke active share links. Public View, share links, and embeds remain strictly metadata view-only.
+
+### Fixed
+
+- Stopped background task polling on sign-out, skipped hidden 2D board rebuilds when in 3D mode, avoided full `startOffice()` teardown on tab visibility return, and added `<meta name="referrer" content="no-referrer" />`.
+- Guarded `/embed/:slug` slug decoding and paused WebGL rendering on tab hide instead of disposing the scene.
+- Cloned the lounge lamp shade material before mutating emissive intensity, reduced per-frame allocations in `scene3d.js`, and bounded the `drawVariation()` retry loop in `avatar-catalog.js`.
+
 ## [0.3.10] - 2026-12-28
 
 ### Changed
