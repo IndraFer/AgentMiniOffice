@@ -8,5 +8,6 @@ COPY docs/SCHEMA.sql ./docs/SCHEMA.sql
 RUN mkdir -p /app/data && chown bun:bun /app/data
 USER bun
 ENV MINIOFFICE_HOST=0.0.0.0
+ENV MINIOFFICE_PORT=3000
 EXPOSE 3000
 CMD ["bun", "src/index.ts"]

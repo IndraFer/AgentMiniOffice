@@ -22,11 +22,15 @@ export interface AppContext {
   /** Defaults to 60 seconds. */
   leaseSeconds?: number;
   retentionMinutes?: number;
+  trustedRetentionMinutes?: number;
   dedicatedRetentionMinutes?: number;
+  writerTtlMs?: number;
+  eventRetentionDays?: number;
   /** Optional shared live feed. One is created when omitted, which is what tests rely on. */
   live?: Live;
   sessionTtlMs?: number;
   secureCookies?: boolean;
+  trustProxy?: boolean;
   allowRegistration?: boolean;
   /** Origins allowed to frame /embed/:slug. Defaults to * because the embed is public-only. */
   embedFrameAncestors?: string;
@@ -69,18 +73,16 @@ export function createApp(ctx: AppContext): Hono {
       db: ctx.db,
       sessionTtlMs: ctx.sessionTtlMs ?? 30 * 86_400_000,
       secureCookies: ctx.secureCookies ?? false,
+      trustProxy: ctx.trustProxy ?? false,
       allowRegistration: ctx.allowRegistration ?? false,
     }),
   );
-  app.route("/api/v1", machineRoutes(ctx.db, live));
-  app.route("/api/v1", officesRoutes({ db: ctx.db, demo: ctx.demo, store:ctx.store, live }));
+  app.route("/api/v1", machineRoutes(ctx.db, live, ctx.writerTtlMs));
+  app.route("/api/v1", officesRoutes({ db: ctx.db, demo: ctx.demo, store: ctx.store, live }));
   app.route("/api/v1", readRoutes({ db: ctx.db, store: ctx.store }));
   app.route("/api/v1", ingestRoutes({ ...ctx, live }));
   app.route("/api/v1", inboxRoutes({ db: ctx.db, leaseSeconds: ctx.leaseSeconds, live }));
-  app.route(
-    "/api/v1",
-    streamRoutes({ db: ctx.db, store: ctx.store, live }),
-  );
+  app.route("/api/v1", streamRoutes({ db: ctx.db, store: ctx.store, live }));
 
   // Registered last so it only catches what the API did not claim.
   const publicPreview = ctx.db.prepare(`SELECT o.name FROM public_offices p
@@ -89,7 +91,7 @@ export function createApp(ctx: AppContext): Hono {
     "/",
     staticRoutes(
       ctx.publicDir ?? "public",
-      slug => publicPreview.get<{ name: string }>(slug)?.name,
+      (slug) => publicPreview.get<{ name: string }>(slug)?.name,
       ctx.embedFrameAncestors,
     ),
   );

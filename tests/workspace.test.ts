@@ -190,12 +190,19 @@ test("fresh install: two session writers, retry, resume after restart, admission
     await enroll(rotate, secret("producer"), 401);
     await hb(aid, next, 5, 200);
     assert.equal((await admin("GET", "/join-key", 200)).str("token"), rotate);
-    const initialWriter = secret("writer"), tw = secret("writer");
+    const initialWriter = secret("writer"),
+      tw = secret("writer");
     const opened = await open(trustedToken, "alpha", initialWriter, 201);
     const tid = opened.str("agent_id");
     assert.equal(opened.value.inbox, true);
     assert.equal((await open(trustedToken, "alpha", initialWriter, 200)).value.inbox, true);
-    const rotated = await api('POST', `/machine/sessions/${tid}/resume`, 200, {writer_token:initialWriter,next_writer_token:tw}, trustedToken);
+    const rotated = await api(
+      "POST",
+      `/machine/sessions/${tid}/resume`,
+      200,
+      { writer_token: initialWriter, next_writer_token: tw },
+      trustedToken,
+    );
     assert.equal(rotated.value.inbox, true);
     await hb(tid, tw, 1, 200);
     await api("GET", `/agents/${tid}/inbox`, 200, undefined, tw);
@@ -206,10 +213,10 @@ test("fresh install: two session writers, retry, resume after restart, admission
     const qid = quietVisit.str("agent_id");
     assert.equal(quietVisit.value.inbox, false);
     await api("GET", `/agents/${qid}/inbox`, 403, undefined, quiet);
-    await api('POST','/offices/core/agents',404,{name:'fixed'},'',cookie);
+    await api("POST", "/offices/core/agents", 404, { name: "fixed" }, "", cookie);
     await admin("DELETE", `/producers/${trusted.str("producer_id")}`, 204);
-    assert.ok(!db.prepare('SELECT id FROM agents WHERE id=?').get(tid));
-    assert.ok(db.prepare('SELECT id FROM agents WHERE id=?').get(qid));
+    assert.ok(!db.prepare("SELECT id FROM agents WHERE id=?").get(tid));
+    assert.ok(db.prepare("SELECT id FROM agents WHERE id=?").get(qid));
     await hb(tid, tw, 2, 401);
     await open(trustedToken, "gamma", secret("writer"), 401);
     await admin("PUT", "/admission", 200, { mode: "open" });
@@ -224,17 +231,36 @@ test("fresh install: two session writers, retry, resume after restart, admission
     await hb(aid, latest, 6, 401);
     await open(producer, "alpha", latest, 409);
     await resume(producer, latest, secret("writer"), 401);
+    // Reopening the same external_id with a fresh writer_token succeeds now that machine_sessions was cleared.
+    const reopenedWriter = secret("writer");
+    const reopened = await open(producer, "alpha", reopenedWriter, 201);
+    assert.notEqual(reopened.str("agent_id"), aid);
+    await api(
+      "DELETE",
+      `/machine/sessions/${reopened.str("agent_id")}`,
+      204,
+      undefined,
+      producer,
+      "",
+      {
+        "X-Writer-Token": reopenedWriter,
+      },
+    );
     // The archived sibling is not a live session; closing the last General session revokes its grant.
-    await api('DELETE',`/machine/sessions/${bid}`,204,undefined,producer,'',{'X-Writer-Token':b});
-    await open(producer,'new-session',secret('writer'),401);
-    await enroll(rotate,producer,401);
+    await api("DELETE", `/machine/sessions/${bid}`, 204, undefined, producer, "", {
+      "X-Writer-Token": b,
+    });
+    await open(producer, "new-session", secret("writer"), 401);
+    await enroll(rotate, producer, 401);
     const newKey = (await admin("POST", "/join-key", 201, {})).str("token");
     const replacement = secret("producer");
-    const generalId=(await enroll(newKey,replacement,201)).str('producer_id');
-    const replacementWriter=secret('writer'), rid=(await open(replacement,'alpha',replacementWriter,201)).str('agent_id');
-    assert.notEqual(rid,aid);
-    await admin('DELETE',`/producers/${generalId}`,204);
-    assert.ok(!db.prepare('SELECT id FROM agents WHERE id=?').get(rid)); await hb(rid,replacementWriter,1,401);
+    const generalId = (await enroll(newKey, replacement, 201)).str("producer_id");
+    const replacementWriter = secret("writer"),
+      rid = (await open(replacement, "alpha", replacementWriter, 201)).str("agent_id");
+    assert.notEqual(rid, aid);
+    await admin("DELETE", `/producers/${generalId}`, 204);
+    assert.ok(!db.prepare("SELECT id FROM agents WHERE id=?").get(rid));
+    await hb(rid, replacementWriter, 1, 401);
   } finally {
     db.close();
     rmSync(dir, { recursive: true, force: true });

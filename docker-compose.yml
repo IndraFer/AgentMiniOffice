@@ -12,23 +12,31 @@ services:
       MINIOFFICE_ONLINE_MS:
       MINIOFFICE_STALE_MS:
       MINIOFFICE_RETENTION_MINUTES:
+      MINIOFFICE_TRUSTED_RETENTION_MINUTES:
       MINIOFFICE_DEDICATED_RETENTION_MINUTES:
+      MINIOFFICE_WRITER_TTL_MINUTES:
+      MINIOFFICE_EVENT_RETENTION_DAYS:
       MINIOFFICE_FLUSH_MS:
       MINIOFFICE_ROOM_HYSTERESIS_MS:
       MINIOFFICE_LEASE_SECONDS:
       MINIOFFICE_LEASE_SWEEP_MS:
       MINIOFFICE_SESSION_TTL_DAYS:
       MINIOFFICE_SECURE_COOKIES:
+      MINIOFFICE_TRUST_PROXY:
       MINIOFFICE_ALLOW_REGISTRATION:
       MINIOFFICE_EMBED_FRAME_ANCESTORS:
       # Compatibility only: import existing public offices on the first v1 database upgrade.
       MINIOFFICE_PUBLIC_SLUGS:
     ports:
       - "127.0.0.1:${OFFICE_HOST_PORT:-3000}:${MINIOFFICE_PORT:-3000}"
+    volumes:
+      - minioffice_data:/app/data
     healthcheck:
       test: ["CMD", "bun", "-e", "if (!(await (await fetch('http://127.0.0.1:' + process.env.MINIOFFICE_PORT + '/health')).json()).ok) process.exit(1)"]
       interval: 10s
       timeout: 3s
       retries: 3
       start_period: 5s
-    # No volumes: the SQLite database belongs to this container's writable layer.
+
+volumes:
+  minioffice_data:

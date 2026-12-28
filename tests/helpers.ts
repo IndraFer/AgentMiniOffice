@@ -35,6 +35,7 @@ export async function createOffice(
     roomHysteresisMs?: number;
     leaseSeconds?: number;
     retentionMinutes?: number;
+    trustedRetentionMinutes?: number;
     dedicatedRetentionMinutes?: number;
     allowRegistration?: boolean;
   } = {},
@@ -82,6 +83,7 @@ export async function createOffice(
     store,
     leaseSeconds: options.leaseSeconds ?? 60,
     retentionMinutes: options.retentionMinutes,
+    trustedRetentionMinutes: options.trustedRetentionMinutes,
     dedicatedRetentionMinutes: options.dedicatedRetentionMinutes,
     live,
     allowRegistration: options.allowRegistration ?? false,

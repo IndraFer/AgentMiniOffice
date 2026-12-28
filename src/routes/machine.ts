@@ -8,10 +8,10 @@ import { fail, isPlainObject } from "../lib/http";
 import type { Live } from "../lib/live";
 import { officeJoinKey } from "../lib/officeJoinKey";
 import { uuidv7 } from "../lib/uuid";
-import { revokeIfLastSession, revokeProducer } from '../lib/visits';
+import { revokeIfLastSession, revokeProducer } from "../lib/visits";
 import { requireOffice } from "./offices";
 
-const TTL = 15 * 60_000;
+const DEFAULT_WRITER_TTL_MS = 60 * 60_000;
 const token = (prefix: string) => prefix + randomBytes(32).toString("base64url");
 const bearer = (c: Context) => bearerToken(c.req.header("authorization")) ?? "";
 const denied = (c: Context) =>
@@ -113,7 +113,7 @@ function owner(c: Context, db: Db) {
   return guard.office.id;
 }
 
-export function machineRoutes(db: Db, live: Live) {
+export function machineRoutes(db: Db, live: Live, writerTtlMs = DEFAULT_WRITER_TTL_MS) {
   const app = new Hono();
   const admin = new Hono();
   const sessions = new Hono();
@@ -217,7 +217,7 @@ export function machineRoutes(db: Db, live: Live) {
   admin.delete("/producers/:id", (c) => {
     const org = owner(c, db);
     if (typeof org !== "string") return org;
-    return revokeProducer(db,live,org,c.req.param('id'))
+    return revokeProducer(db, live, org, c.req.param("id"))
       ? c.body(null, 204)
       : fail(c, 404, "not_found", "no active producer with that id");
   });
@@ -253,8 +253,11 @@ export function machineRoutes(db: Db, live: Live) {
         return prev.org_id === office.id && prev.kind === "general" && !prev.revoked_at
           ? c.json({ producer_id: prev.id })
           : denied(c);
-      const response=createProducer(db, c, office.id, "general", raw, false);
-      if(response.status===201 && b?.visit===true) db.prepare('INSERT INTO visit_enrollments SELECT id,? FROM machine_producers WHERE token_hash=?').run(Date.now(),hashToken(raw));
+      const response = createProducer(db, c, office.id, "general", raw, false);
+      if (response.status === 201 && b?.visit === true)
+        db.prepare(
+          "INSERT INTO visit_enrollments SELECT id,? FROM machine_producers WHERE token_hash=?",
+        ).run(Date.now(), hashToken(raw));
       return response;
     });
   };
@@ -301,13 +304,25 @@ export function machineRoutes(db: Db, live: Live) {
       const prev = db
         .prepare(`${sessionQuery} WHERE s.producer_id=? AND s.harness=? AND s.external_id=?`)
         .get<Session>(p.id, harness, external);
-      if(prev && b.visit===true && !prev.revoked_at && !prev.archived_at && prev.token_hash===digest && db.prepare('SELECT 1 FROM visit_labels WHERE agent_id=?').get(prev.agent_id)) {
-        prev.expires_ms=Date.now()+TTL;
-        db.prepare('UPDATE machine_sessions SET expires_ms=? WHERE agent_id=?').run(prev.expires_ms,prev.agent_id);
+      if (
+        prev &&
+        b.visit === true &&
+        !prev.revoked_at &&
+        !prev.archived_at &&
+        prev.token_hash === digest &&
+        db.prepare("SELECT 1 FROM visit_labels WHERE agent_id=?").get(prev.agent_id)
+      ) {
+        prev.expires_ms = Date.now() + writerTtlMs;
+        db.prepare("UPDATE machine_sessions SET expires_ms=? WHERE agent_id=?").run(
+          prev.expires_ms,
+          prev.agent_id,
+        );
         // Refresh only the public visit label. Keep the unique storage name, ID and project intact.
-        const changed = db.prepare('UPDATE visit_labels SET name=? WHERE agent_id=? AND name<>?').run(name,prev.agent_id,name);
-        if (changed.changes) renamedVisit = {org_id:p.org_id, agent_id:prev.agent_id};
-        return result(c,prev,p.inbox);
+        const changed = db
+          .prepare("UPDATE visit_labels SET name=? WHERE agent_id=? AND name<>?")
+          .run(name, prev.agent_id, name);
+        if (changed.changes) renamedVisit = { org_id: p.org_id, agent_id: prev.agent_id };
+        return result(c, prev, p.inbox);
       }
       if (prev)
         return !prev.revoked_at &&
@@ -320,14 +335,16 @@ export function machineRoutes(db: Db, live: Live) {
         return conflict(c);
       if (
         (db
-          .prepare("SELECT count(*) AS n FROM machine_sessions WHERE producer_id=?")
+          .prepare(
+            "SELECT count(*) AS n FROM machine_sessions s JOIN agents a ON a.id=s.agent_id WHERE s.producer_id=? AND a.archived_at IS NULL",
+          )
           .get<{ n: number }>(p.id)?.n ?? 0) >= 128
       )
         return full(c);
       const id = uuidv7(),
         wid = uuidv7(),
         now = new Date().toISOString(),
-        expires = Date.now() + TTL;
+        expires = Date.now() + writerTtlMs;
       const display = db
         .prepare("SELECT id FROM agents WHERE org_id=? AND name=?")
         .get(p.org_id, name)
@@ -358,10 +375,16 @@ export function machineRoutes(db: Db, live: Live) {
       db.prepare(
         "INSERT INTO machine_sessions(agent_id,producer_id,harness,external_id,writer_id,expires_ms) VALUES(?,?,?,?,?,?)",
       ).run(id, p.id, harness, external, wid, expires);
-      if(b.visit===true) db.prepare('INSERT INTO visit_labels(agent_id,name) VALUES(?,?)').run(id,name);
-      return result(c, { agent_id: id, generation: 1, last_seq: 0, expires_ms: expires }, p.inbox, 201);
+      if (b.visit === true)
+        db.prepare("INSERT INTO visit_labels(agent_id,name) VALUES(?,?)").run(id, name);
+      return result(
+        c,
+        { agent_id: id, generation: 1, last_seq: 0, expires_ms: expires },
+        p.inbox,
+        201,
+      );
     });
-    if (renamedVisit) live?.bus.publish({event:'roster', data:renamedVisit});
+    if (renamedVisit) live?.bus.publish({ event: "roster", data: renamedVisit });
     return response;
   });
   sessions.post("/:id/resume", async (c) => {
@@ -383,7 +406,7 @@ export function machineRoutes(db: Db, live: Live) {
         .get<Session>(c.req.param("id"), p.id);
       if (!s || s.revoked_at || s.archived_at || s.token_hash !== old) return denied(c);
       if (db.prepare("SELECT 1 FROM agent_tokens WHERE token_hash=?").get(next)) return conflict(c);
-      const expires = Date.now() + TTL;
+      const expires = Date.now() + writerTtlMs;
       // Retire the old verifier. The unique hash index prevents reusing a fenced credential.
       const wid = uuidv7(),
         now = new Date().toISOString();
@@ -401,8 +424,9 @@ export function machineRoutes(db: Db, live: Live) {
       return result(c, { ...s, generation: s.generation + 1, expires_ms: expires }, p.inbox);
     });
   });
-  sessions.delete("/:id", (c) =>
-    atomic(db, () => {
+  sessions.delete("/:id", (c) => {
+    let closed: { orgId: string; agentId: string } | null = null;
+    const response = atomic(db, () => {
       const p = principal(db, c);
       if (!p) return denied(c);
       const proof = c.req.header("X-Writer-Token");
@@ -416,10 +440,19 @@ export function machineRoutes(db: Db, live: Live) {
       const now = new Date().toISOString();
       db.prepare("UPDATE agents SET archived_at=? WHERE id=?").run(now, s.agent_id);
       db.prepare("UPDATE agent_tokens SET revoked_at=? WHERE id=?").run(now, s.writer_id);
-      revokeIfLastSession(db,p.org_id,p.id);
+      db.prepare("DELETE FROM machine_sessions WHERE agent_id=?").run(s.agent_id);
+      revokeIfLastSession(db, p.org_id, p.id);
+      closed = { orgId: p.org_id, agentId: s.agent_id };
       return c.body(null, 204);
-    }),
-  );
+    });
+    if (closed) {
+      const { orgId, agentId } = closed as { orgId: string; agentId: string };
+      live?.store.forget(agentId);
+      live?.bus.publish({ event: "roster", data: { org_id: orgId } });
+      live?.countersFor(orgId);
+    }
+    return response;
+  });
   app.route("/offices/:slug/machine", admin);
   app.route("/machine/sessions", sessions);
   return app;

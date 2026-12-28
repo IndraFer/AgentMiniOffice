@@ -8,7 +8,7 @@ import { isBun, runtimeName } from "./lib/runtime";
 import { applySchema } from "./lib/schema";
 import { DemoDriver } from "./lib/simulator";
 import { PresenceStore } from "./lib/state";
-import { expirePending, expireLeases } from "./lib/tasks";
+import { expireLeases, expirePending } from "./lib/tasks";
 import { readVersion } from "./lib/version";
 
 fs.mkdirSync(path.dirname(config.dbFile), { recursive: true });
@@ -33,10 +33,14 @@ const app = createApp({
   store,
   leaseSeconds: config.leaseSeconds,
   retentionMinutes: config.retentionMinutes,
+  trustedRetentionMinutes: config.trustedRetentionMinutes,
   dedicatedRetentionMinutes: config.dedicatedRetentionMinutes,
+  writerTtlMs: config.writerTtlMs,
+  eventRetentionDays: config.eventRetentionDays,
   live,
   sessionTtlMs: config.sessionTtlMs,
   secureCookies: config.secureCookies,
+  trustProxy: config.trustProxy,
   allowRegistration: config.allowRegistration,
   embedFrameAncestors: config.embedFrameAncestors,
   demo: driver,
@@ -58,7 +62,7 @@ flushTimer.unref();
 // Expired leases go back to pending, otherwise a dead agent owns a task forever.
 const leaseTimer = setInterval(() => {
   try {
-    for(const row of expirePending(db)) live.task(row.org_id,row.agent_id,row.id,'expired');
+    for (const row of expirePending(db)) live.task(row.org_id, row.agent_id, row.id, "expired");
     const returned = expireLeases(db, Date.now(), (lease) =>
       live.task(lease.orgId, lease.agentId, lease.id, "pending"),
     );

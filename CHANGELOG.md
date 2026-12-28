@@ -5,6 +5,20 @@ project and its Hermes connector follow the [versioning policy](CONTRIBUTING.md#
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-28
+
+### Changed
+
+- Preserved Owner-issued `trusted` machine producers when their last session closes or ages out; only disposable `general` connectors auto-revoke on last-session end.
+- Added configurable `MINIOFFICE_TRUSTED_RETENTION_MINUTES` (default `1440`), `MINIOFFICE_WRITER_TTL_MINUTES` (default `60`), and `MINIOFFICE_EVENT_RETENTION_DAYS` (default `14`).
+- Mounted a named `minioffice_data` volume at `/app/data` in `docker-compose.yml` and set `ENV MINIOFFICE_PORT=3000` in `Dockerfile` so SQLite data and join secrets survive container recreations.
+
+### Fixed
+
+- Cleared `machine_sessions` and in-memory presence on `DELETE /api/v1/machine/sessions/:id` so active session quotas do not leak and closed sessions can reopen with a fresh writer token.
+- Eliminated unconditional enrollment writes on every heartbeat and added zero-cron, event-triggered pruning (`pruneOrgData`) of old events (preserving each active agent's latest signal), expired sessions, and stale share links.
+- Switched `/agents/:agentId/events` to `BEGIN IMMEDIATE`, checked duplicate sequences before mutating `runs`, and recursively checked nested `data` keys for forbidden content.
+
 ## [0.3.9] - 2026-12-28
 
 ### Security

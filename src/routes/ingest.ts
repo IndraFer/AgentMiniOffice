@@ -5,27 +5,49 @@ import { authenticateAgent } from "../lib/agentContext";
 import type { Db } from "../lib/db";
 import { byteLength, fail, isPlainObject, text } from "../lib/http";
 import type { Live } from "../lib/live";
-import { pruneOffline, wakeDedicated } from '../lib/visits';
 import { signalOf } from "../lib/snapshot";
 import type { PresenceStore } from "../lib/state";
 import { isUuidv7, uuidv7 } from "../lib/uuid";
-import { actionRoom, eventAction, validVariant, waitOptions, standardAction, isClientEventType, isRoom, roomForEvent } from "../lib/vocab";
+import { pruneOffline, wakeDedicated } from "../lib/visits";
+import {
+  actionRoom,
+  eventAction,
+  isClientEventType,
+  isRoom,
+  roomForEvent,
+  standardAction,
+  validVariant,
+  waitOptions,
+} from "../lib/vocab";
 
 export interface IngestContext {
   db: Db;
   store: PresenceStore;
   live: Live;
   retentionMinutes?: number;
+  trustedRetentionMinutes?: number;
   dedicatedRetentionMinutes?: number;
+  eventRetentionDays?: number;
 }
 
 /** Metadata only. A public panel must never become an archive of prompts and keys. */
 const FORBIDDEN_DATA_KEYS =
   /^(prompt|system_?prompt|messages?|conversation|content|output|stdout|stderr|diff|file_?content|secret|password|token|api_?key|credential)$/i;
 
-function contentKey(data: Record<string, unknown>): string | null {
-  for (const key of Object.keys(data)) {
+function contentKey(value: unknown, depth = 0): string | null {
+  if (depth > 4 || !value || typeof value !== "object") return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const hit = contentKey(item, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const obj = value as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
     if (FORBIDDEN_DATA_KEYS.test(key)) return key;
+    const hit = contentKey(obj[key], depth + 1);
+    if (hit) return `${key}.${hit}`;
   }
   return null;
 }
@@ -36,7 +58,15 @@ interface Rejection {
   message: string;
 }
 
-export function ingestRoutes({ db, store, live, retentionMinutes=30, dedicatedRetentionMinutes=1440 }: IngestContext): Hono {
+export function ingestRoutes({
+  db,
+  store,
+  live,
+  retentionMinutes = 30,
+  trustedRetentionMinutes,
+  dedicatedRetentionMinutes = 1440,
+  eventRetentionDays = 14,
+}: IngestContext): Hono {
   const app = new Hono();
 
   app.post(
@@ -65,7 +95,7 @@ export function ingestRoutes({ db, store, live, retentionMinutes=30, dedicatedRe
 
       if (check.agent.machineSeq !== null)
         db.prepare("UPDATE machine_sessions SET last_seq=? WHERE agent_id=?").run(seq, agentId);
-      if (check.agent.dormantSeq !== null) wakeDedicated(db,check.agent.orgId,agentId,seq);
+      if (check.agent.dormantSeq !== null) wakeDedicated(db, check.agent.orgId, agentId, seq);
       const entry = store.heartbeat(agentId, check.agent.orgId, {
         seq,
         state: text(body.state, 40) ?? undefined,
@@ -73,8 +103,20 @@ export function ingestRoutes({ db, store, live, retentionMinutes=30, dedicatedRe
         activity: text(body.activity, 200) ?? undefined,
       });
 
-      if (check.agent.dormantSeq !== null) live.bus.publish({event:'roster',data:{org_id:check.agent.orgId}});
-      pruneOffline(db,live,check.agent.orgId,retentionMinutes,dedicatedRetentionMinutes);
+      if (check.agent.dormantSeq !== null)
+        live.bus.publish({ event: "roster", data: { org_id: check.agent.orgId } });
+      pruneOffline(
+        db,
+        live,
+        check.agent.orgId,
+        retentionMinutes,
+        dedicatedRetentionMinutes,
+        Date.now(),
+        {
+          trustedMinutes: trustedRetentionMinutes,
+          eventRetentionDays,
+        },
+      );
       return c.json({
         ok: true,
         seq,
@@ -109,7 +151,7 @@ export function ingestRoutes({ db, store, live, retentionMinutes=30, dedicatedRe
       const committed: (() => void)[] = [];
       let nextSeq = check.agent.machineSeq ?? store.lastSeq(agentId);
 
-      db.exec("BEGIN");
+      db.exec("BEGIN IMMEDIATE");
       try {
         for (let index = 0; index < body.events.length; index++) {
           const raw: unknown = body.events[index];
@@ -154,23 +196,63 @@ export function ingestRoutes({ db, store, live, retentionMinutes=30, dedicatedRe
             continue;
           }
 
-          if ('avatar_label' in data && (type !== 'run.started' || !isUuidv7(data.parent_run_id) || typeof data.avatar_label !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/.test(data.avatar_label))) {
-            rejected.push({index,code:'invalid_avatar_label',message:'Use a short public avatar label on linked child starts only.'}); continue;
-          }
-          if ('options' in data && (type !== 'human.waiting' || !waitOptions(data.options))) {
-            rejected.push({index,code:'invalid_options',message:'Use only standard display option IDs on human.waiting.'}); continue;
-          }
-          if ((type === 'human.resumed' && Object.keys(data).length) || (type === 'human.waiting' &&
-            (Object.keys(data).some(k=>k!=='kind' && k!=='options') || ('kind' in data && !['confirm','select','input','editor','custom'].some(k=>k===data.kind))))) {
-            rejected.push({index,code:'invalid_prompt_metadata',message:'Send a standard prompt kind and optional display IDs, never prompt text or a response.'}); continue;
-          }
-          const action = standardAction(data.action);
-          if ('action' in data && (!action || !['note','tool.start','tool.call'].includes(type))) {
-            rejected.push({index, code:'invalid_action', message:'Use a v1 action ID on note, tool.start or tool.call.'});
+          if (
+            "avatar_label" in data &&
+            (type !== "run.started" ||
+              !isUuidv7(data.parent_run_id) ||
+              typeof data.avatar_label !== "string" ||
+              !/^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/.test(data.avatar_label))
+          ) {
+            rejected.push({
+              index,
+              code: "invalid_avatar_label",
+              message: "Use a short public avatar label on linked child starts only.",
+            });
             continue;
           }
-          if ('variant' in data && !validVariant(data.action,data.variant)) {
-            rejected.push({index,code:'invalid_variant',message:'Choose a variant ID listed for the explicit action.'});
+          if ("options" in data && (type !== "human.waiting" || !waitOptions(data.options))) {
+            rejected.push({
+              index,
+              code: "invalid_options",
+              message: "Use only standard display option IDs on human.waiting.",
+            });
+            continue;
+          }
+          if (
+            (type === "human.resumed" && Object.keys(data).length) ||
+            (type === "human.waiting" &&
+              (Object.keys(data).some((k) => k !== "kind" && k !== "options") ||
+                ("kind" in data &&
+                  !["confirm", "select", "input", "editor", "custom"].some(
+                    (k) => k === data.kind,
+                  ))))
+          ) {
+            rejected.push({
+              index,
+              code: "invalid_prompt_metadata",
+              message:
+                "Send a standard prompt kind and optional display IDs, never prompt text or a response.",
+            });
+            continue;
+          }
+          const action = standardAction(data.action);
+          if (
+            "action" in data &&
+            (!action || !["note", "tool.start", "tool.call"].includes(type))
+          ) {
+            rejected.push({
+              index,
+              code: "invalid_action",
+              message: "Use a v1 action ID on note, tool.start or tool.call.",
+            });
+            continue;
+          }
+          if ("variant" in data && !validVariant(data.action, data.variant)) {
+            rejected.push({
+              index,
+              code: "invalid_variant",
+              message: "Choose a variant ID listed for the explicit action.",
+            });
             continue;
           }
           const room = raw.room ?? null;
@@ -217,6 +299,10 @@ export function ingestRoutes({ db, store, live, retentionMinutes=30, dedicatedRe
             });
             continue;
           }
+          if (db.prepare("SELECT 1 FROM events WHERE agent_id=? AND seq=?").get(agentId, seq)) {
+            duplicates.push(eventId);
+            continue;
+          }
 
           let runId = typeof raw.run_id === "string" && isUuidv7(raw.run_id) ? raw.run_id : null;
           const parentRunId =
@@ -261,7 +347,7 @@ export function ingestRoutes({ db, store, live, retentionMinutes=30, dedicatedRe
               : null;
             sharedChild = parentExists?.agent_id === agentId;
             if (
-              ('avatar_label' in data && (!parentExists || !runId)) ||
+              ("avatar_label" in data && (!parentExists || !runId)) ||
               (check.agent.machineSeq !== null && parentRunId && parentExists?.agent_id !== agentId)
             ) {
               rejected.push({
@@ -369,8 +455,12 @@ export function ingestRoutes({ db, store, live, retentionMinutes=30, dedicatedRe
           accepted.push(eventId);
           nextSeq = seq;
           // A child sharing this registered agent must not move its parent's avatar.
-          const intent = eventAction(type,data,room);
-          const proposed = sharedChild ? null : intent ? actionRoom(intent) : room ?? roomForEvent(type, data);
+          const intent = eventAction(type, data, room);
+          const proposed = sharedChild
+            ? null
+            : intent
+              ? actionRoom(intent)
+              : (room ?? roomForEvent(type, data));
           const signal = signalOf({
             room,
             id: eventId,
