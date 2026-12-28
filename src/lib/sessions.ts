@@ -48,27 +48,33 @@ export function createSession(db: Db, memberId: string, orgId: string, ttlMs: nu
   return token;
 }
 
+const SESSION_TOUCH_MS = 60_000;
+const sessionLastTouched = new Map<string, number>();
+
 export function readSession(db: Db, token: string | undefined): MemberSession | null {
   if (!token) return null;
   const row = db
     .prepare(
       `SELECT s.id AS id, s.member_id AS member_id, s.org_id AS org_id,
               m.email AS email, m.display_name AS display_name, m.role AS role
-         FROM sessions s JOIN members m ON m.id = s.member_id
+         FROM sessions s
+         JOIN members m ON m.id = s.member_id
+         JOIN organizations o ON o.id = s.org_id AND o.archived_at IS NULL
         WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?`,
     )
     .get<SessionRow>(hashToken(token), new Date().toISOString());
 
   if (!row) return null;
 
-  db.prepare("UPDATE sessions SET last_used_at = ? WHERE id = ?").run(
-    new Date().toISOString(),
-    row.id,
-  );
-  db.prepare("UPDATE members SET last_seen_at = ? WHERE id = ?").run(
-    new Date().toISOString(),
-    row.member_id,
-  );
+  const now = Date.now();
+  const prevTouch = sessionLastTouched.get(row.id) ?? 0;
+  if (now - prevTouch >= SESSION_TOUCH_MS) {
+    if (sessionLastTouched.size > 10_000) sessionLastTouched.clear();
+    sessionLastTouched.set(row.id, now);
+    const nowIso = new Date(now).toISOString();
+    db.prepare("UPDATE sessions SET last_used_at = ? WHERE id = ?").run(nowIso, row.id);
+    db.prepare("UPDATE members SET last_seen_at = ? WHERE id = ?").run(nowIso, row.member_id);
+  }
 
   return {
     sessionId: row.id,
@@ -101,8 +107,14 @@ export function setSessionCookie(c: Context, token: string, ttlMs: number, secur
   });
 }
 
-export function clearSessionCookie(c: Context): void {
-  setCookie(c, SESSION_COOKIE, "", { httpOnly: true, sameSite: "Lax", path: "/", maxAge: 0 });
+export function clearSessionCookie(c: Context, secure = false): void {
+  setCookie(c, SESSION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "Lax",
+    path: "/",
+    secure,
+    maxAge: 0,
+  });
 }
 
 export function canWrite(role: string): boolean {

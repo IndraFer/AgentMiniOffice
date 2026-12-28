@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { Db } from "./db";
 
 export const AGENT_TOKEN_PREFIX = "amo_agent_";
+const TOKEN_TOUCH_MS = 60_000;
+const tokenLastTouched = new Map<string, number>();
 export const WRITER_PREFIX = "amo_writer_";
 export const SHARE_TOKEN_PREFIX = "amo_share_";
 
@@ -29,7 +31,12 @@ export interface AgentAuth {
  * An agent token is scoped to exactly one agent id. It can never read another agent and it
  * can never open the panel.
  */
-export function verifyAgentToken(db: Db, agentId: string, token: string, heartbeat = false): AgentAuth | null {
+export function verifyAgentToken(
+  db: Db,
+  agentId: string,
+  token: string,
+  heartbeat = false,
+): AgentAuth | null {
   const machine = token.startsWith(WRITER_PREFIX);
   if (!machine && !token.startsWith(AGENT_TOKEN_PREFIX)) return null;
   const hash = hashToken(token);
@@ -45,21 +52,24 @@ export function verifyAgentToken(db: Db, agentId: string, token: string, heartbe
           AND ((?=0 AND s.agent_id IS NULL) OR (?=1 AND t.id=s.writer_id AND s.expires_ms>?
                AND p.id IS NOT NULL AND p.revoked_at IS NULL))`,
     )
-    .get<{ org_id: string; name: string; scopes: string; last_seq: number | null; dormant_seq:number|null }>(
-      agentId,
-      hash,
-      Number(heartbeat && !machine),
-      Number(machine),
-      Number(machine),
-      Date.now(),
-    );
+    .get<{
+      org_id: string;
+      name: string;
+      scopes: string;
+      last_seq: number | null;
+      dormant_seq: number | null;
+    }>(agentId, hash, Number(heartbeat && !machine), Number(machine), Number(machine), Date.now());
   if (!row) return null;
 
-  db.prepare("UPDATE agent_tokens SET last_used_at = ? WHERE agent_id = ? AND token_hash = ?").run(
-    new Date().toISOString(),
-    agentId,
-    hash,
-  );
+  const now = Date.now();
+  const prevTouch = tokenLastTouched.get(hash) ?? 0;
+  if (now - prevTouch >= TOKEN_TOUCH_MS) {
+    if (tokenLastTouched.size > 10_000) tokenLastTouched.clear();
+    tokenLastTouched.set(hash, now);
+    db.prepare(
+      "UPDATE agent_tokens SET last_used_at = ? WHERE agent_id = ? AND token_hash = ?",
+    ).run(new Date(now).toISOString(), agentId, hash);
+  }
 
   let scopes: unknown;
   try {
@@ -68,7 +78,14 @@ export function verifyAgentToken(db: Db, agentId: string, token: string, heartbe
     return null;
   }
   if (!Array.isArray(scopes)) return null;
-  return { agentId, orgId: row.org_id, name: row.name, scopes, machineSeq: row.last_seq, dormantSeq: row.dormant_seq };
+  return {
+    agentId,
+    orgId: row.org_id,
+    name: row.name,
+    scopes,
+    machineSeq: row.last_seq,
+    dormantSeq: row.dormant_seq,
+  };
 }
 
 export interface ShareAuth {
@@ -81,9 +98,11 @@ export function verifyShareToken(db: Db, token: string): ShareAuth | null {
   if (!token.startsWith(SHARE_TOKEN_PREFIX)) return null;
   const row = db
     .prepare(
-      `SELECT org_id, scope FROM share_links
-        WHERE token_hash = ? AND revoked_at IS NULL
-          AND (expires_at IS NULL OR expires_at > ?)`,
+      `SELECT l.org_id, l.scope
+         FROM share_links l
+         JOIN organizations o ON o.id = l.org_id AND o.archived_at IS NULL
+        WHERE l.token_hash = ? AND l.revoked_at IS NULL
+          AND (l.expires_at IS NULL OR l.expires_at > ?)`,
     )
     .get<{ org_id: string; scope: string }>(hashToken(token), new Date().toISOString());
   if (!row) return null;

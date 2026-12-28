@@ -1,7 +1,7 @@
-import { eventAction, standardAction, validVariant, waitOptions } from './vocab';
 import { lifecycleOf } from "./agents";
 import type { Db } from "./db";
 import type { PresenceStore } from "./state";
+import { eventAction, type standardAction, validVariant, waitOptions } from "./vocab";
 
 interface AgentRow {
   id: string;
@@ -63,13 +63,17 @@ export function signalOf(row: SignalRow | undefined) {
     if (parsed && typeof parsed === "object") {
       const data = parsed as Record<string, unknown>;
       action = eventAction(row.type, data, row.room);
-      if (action && validVariant(data.action,data.variant)) variant=data.variant;
+      if (action && validVariant(data.action, data.variant)) variant = data.variant;
       defaulted = !!action && data.action === undefined;
-      if(row.type === 'human.waiting' && waitOptions(data.options)) options = data.options;
+      if (row.type === "human.waiting" && waitOptions(data.options)) options = data.options;
       const candidate = data.tool ?? data.kind ?? data.title ?? data.code;
       if (typeof candidate === "string") detail = candidate.slice(0, 48);
-      if (row.type.startsWith('tool.') && typeof data.tool_source === 'string' &&
-          ['builtin','builtin-extension','extension','sdk','unknown'].includes(data.tool_source)) toolSource = data.tool_source;
+      if (
+        row.type.startsWith("tool.") &&
+        typeof data.tool_source === "string" &&
+        ["builtin", "builtin-extension", "extension", "sdk", "unknown"].includes(data.tool_source)
+      )
+        toolSource = data.tool_source;
     }
   } catch {
     detail = "";
@@ -82,10 +86,10 @@ export function signalOf(row: SignalRow | undefined) {
     type: row.type,
     at: row.received_at,
     detail,
-    ...(options ? {options} : {}),
-    ...(action ? {action} : {}),
-    ...(variant ? {variant} : {}),
-    ...(defaulted ? {action_origin:'default'} : {}),
+    ...(options ? { options } : {}),
+    ...(action ? { action } : {}),
+    ...(variant ? { variant } : {}),
+    ...(defaulted ? { action_origin: "default" } : {}),
     ...(toolSource ? { tool_source: toolSource } : {}),
   };
 }
@@ -127,7 +131,9 @@ export function buildSnapshot(db: Db, store: PresenceStore, orgId: string): Snap
     .prepare(
       `SELECT id, agent_id, title, status, priority, lease_expires_at, created_at
          FROM tasks WHERE org_id = ? AND status != 'cancelled'
-         ORDER BY created_at DESC LIMIT 400`,
+         ORDER BY CASE status WHEN 'claimed' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,
+                  created_at DESC
+         LIMIT 400`,
     )
     .all<TaskRowRead>(orgId);
 
@@ -180,7 +186,7 @@ export function buildSnapshot(db: Db, store: PresenceStore, orgId: string): Snap
       presence: current
         ? {
             state,
-            room: state === 'offline' ? 'away' : current.room,
+            room: state === "offline" ? "away" : current.room,
             task: current.task,
             activity: current.activity,
             last_seen_at: current.last_seen_at,
@@ -188,7 +194,13 @@ export function buildSnapshot(db: Db, store: PresenceStore, orgId: string): Snap
             heartbeat_state: current.heartbeat_state,
             last_seq: current.last_seq,
           }
-        : { state, room: state === 'offline' ? 'away' : 'lobby', task: null, activity: null, last_seen_at: null },
+        : {
+            state,
+            room: state === "offline" ? "away" : "lobby",
+            task: null,
+            activity: null,
+            last_seen_at: null,
+          },
       signal: signalOf(signals.get(agent.id)),
       runs: (runsByAgent.get(agent.id) ?? []).map((run) => ({
         id: run.id,
@@ -197,7 +209,7 @@ export function buildSnapshot(db: Db, store: PresenceStore, orgId: string): Snap
         started_at: run.started_at,
         parent_run_id: run.parent_run_id,
         parent_agent_id: run.parent_agent_id,
-        ...(typeof run.avatar_label === 'string' ? {avatar_label:run.avatar_label} : {}),
+        ...(typeof run.avatar_label === "string" ? { avatar_label: run.avatar_label } : {}),
         kind: run.kind,
       })),
       tasks: (tasksByAgent.get(agent.id) ?? []).map((task) => ({

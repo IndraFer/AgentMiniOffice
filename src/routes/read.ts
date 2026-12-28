@@ -20,6 +20,7 @@ export function readRoutes({ db, store }: ReadContext): Hono {
 
   // Legacy: share token only, no slug.
   app.get("/snapshot", (c) => {
+    c.header("Cache-Control", "private, no-store");
     const orgId = authorizeShare(db, c.req.header("authorization"), c.req.query("share"));
     if (!orgId) return fail(c, 401, "unauthorized", "a valid share token is required");
     return c.json(buildSnapshot(db, store, orgId));
@@ -27,7 +28,7 @@ export function readRoutes({ db, store }: ReadContext): Hono {
 
   // The office view URL. Public slug, member session, or share link.
   app.get("/offices/:slug/snapshot", (c) => {
-    c.header('Cache-Control', 'private, no-store');
+    c.header("Cache-Control", "private, no-store");
     const access = resolveReadAccess(c, db, {
       slug: c.req.param("slug"),
     });

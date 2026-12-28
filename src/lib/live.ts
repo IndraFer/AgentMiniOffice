@@ -32,21 +32,47 @@ export interface LiveEvent {
 type Listener = (event: LiveEvent) => void;
 
 export class Broadcaster {
-  readonly #listeners = new Set<Listener>();
+  readonly #global = new Set<Listener>();
+  readonly #byOrg = new Map<string, Set<Listener>>();
 
-  subscribe(listener: Listener): () => void {
-    this.#listeners.add(listener);
+  subscribe(listener: Listener, orgId?: string): () => void {
+    if (!orgId) {
+      this.#global.add(listener);
+      return () => {
+        this.#global.delete(listener);
+      };
+    }
+    let set = this.#byOrg.get(orgId);
+    if (!set) {
+      set = new Set<Listener>();
+      this.#byOrg.set(orgId, set);
+    }
+    set.add(listener);
     return () => {
-      this.#listeners.delete(listener);
+      set.delete(listener);
+      if (set.size === 0) this.#byOrg.delete(orgId);
     };
   }
 
   get size(): number {
-    return this.#listeners.size;
+    let total = this.#global.size;
+    for (const set of this.#byOrg.values()) total += set.size;
+    return total;
   }
 
   publish(event: LiveEvent): void {
-    for (const listener of this.#listeners) {
+    for (const listener of this.#global) {
+      try {
+        listener(event);
+      } catch {
+        // One broken client must not stop the others.
+      }
+    }
+    const orgId = (event.data as { org_id?: string } | null)?.org_id;
+    if (!orgId) return;
+    const scoped = this.#byOrg.get(orgId);
+    if (!scoped) return;
+    for (const listener of scoped) {
       try {
         listener(event);
       } catch {
@@ -115,7 +141,11 @@ export class Live {
 
   countersFor(orgId: string): void {
     const online = this.db
-      .prepare("SELECT count(*) AS n FROM agent_presence WHERE org_id = ? AND state = 'online'")
+      .prepare(
+        `SELECT count(*) AS n FROM agent_presence p
+         JOIN agents a ON a.id = p.agent_id AND a.archived_at IS NULL
+         WHERE p.org_id = ? AND p.state = 'online'`,
+      )
       .get<{ n: number }>(orgId);
     const runs = this.db
       .prepare("SELECT count(*) AS n FROM runs WHERE org_id = ? AND state = 'active'")
@@ -140,7 +170,9 @@ export class Live {
   start(intervalMs = 2000): void {
     if (this.#timer) return;
     this.#timer = setInterval(() => {
-      for (const row of this.db.prepare("SELECT id FROM organizations").all<{ id: string }>()) {
+      for (const row of this.db
+        .prepare("SELECT id FROM organizations WHERE archived_at IS NULL")
+        .all<{ id: string }>()) {
         this.countersFor(row.id);
       }
     }, intervalMs);

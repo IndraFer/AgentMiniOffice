@@ -75,6 +75,7 @@ function wrap(raw: RawDatabase, driver: Db["driver"]): Db {
 const PRAGMAS = [
   "PRAGMA journal_mode = WAL",
   "PRAGMA busy_timeout = 5000",
+  "PRAGMA synchronous = NORMAL",
   // Foreign keys are per connection, never stored in the file. Without this, deletes
   // silently leave orphans and CASCADE only looks broken.
   "PRAGMA foreign_keys = ON",

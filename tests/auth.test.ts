@@ -389,13 +389,18 @@ describe("office view access", () => {
     expect((await office.app.request(`/api/v1/offices/${slug}/snapshot`)).status).toBe(401);
 
     const cookie = cookieOf(await signIn(office));
-    for (const path of ['snapshot','stream']) {
-      const embedded = await office.app.request(`/api/v1/offices/${slug}/${path}?view=embed&share=${office.shareToken}`, {headers:{cookie}});
+    for (const path of ["snapshot", "stream"]) {
+      const embedded = await office.app.request(
+        `/api/v1/offices/${slug}/${path}?view=embed&share=${office.shareToken}`,
+        { headers: { cookie } },
+      );
       expect(embedded.status).toBe(401);
     }
-    const shell = await office.app.request(`/embed/${slug}?share=${office.shareToken}`, {headers:{cookie}});
+    const shell = await office.app.request(`/embed/${slug}?share=${office.shareToken}`, {
+      headers: { cookie },
+    });
     expect(shell.status).toBe(404);
-    expect(await shell.text()).not.toContain('pi-test');
+    expect(await shell.text()).not.toContain("pi-test");
     const asMember = await office.app.request(`/api/v1/offices/${slug}/snapshot`, {
       headers: { cookie },
     });
@@ -407,41 +412,67 @@ describe("office view access", () => {
     expect(viaShare.status).toBe(200);
   });
 
-  test('only an Owner can toggle Public View; Off cuts an open guest stream but keeps private links', async () => {
-    const office = await officeWithOwner(), cookie = cookieOf(await signIn(office));
-    const base = '/api/v1/offices/test-office';
-    const toggle = (enabled: boolean, signedIn = true) => office.app.request(`${base}/public-view`, {
-      method:'PUT', headers:{'content-type':'application/json', ...(signedIn ? {cookie} : {})}, body:JSON.stringify({enabled})});
-    expect((await toggle(true,false)).status).toBe(401);
-    for (const role of ['admin','viewer']) {
-      office.db.prepare('UPDATE members SET role=? WHERE email=?').run(role,EMAIL);
+  test("only an Owner can toggle Public View; Off cuts an open guest stream but keeps private links", async () => {
+    const office = await officeWithOwner(),
+      cookie = cookieOf(await signIn(office));
+    const base = "/api/v1/offices/test-office";
+    const toggle = (enabled: boolean, signedIn = true) =>
+      office.app.request(`${base}/public-view`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", ...(signedIn ? { cookie } : {}) },
+        body: JSON.stringify({ enabled }),
+      });
+    expect((await toggle(true, false)).status).toBe(401);
+    for (const role of ["admin", "viewer"]) {
+      office.db.prepare("UPDATE members SET role=? WHERE email=?").run(role, EMAIL);
       expect((await toggle(true)).status).toBe(403);
     }
     office.db.prepare("UPDATE members SET role='owner' WHERE email=?").run(EMAIL);
     expect((await toggle(true)).status).toBe(200);
     expect((await office.app.request(`${base}/snapshot`)).status).toBe(200);
-    const guest=(await office.app.request(`${base}/stream`)).body!.getReader();
-    const embed=(await office.app.request(`${base}/stream?view=embed&share=${office.shareToken}`,{headers:{cookie}})).body!.getReader();
-    const shared=(await office.app.request(`${base}/stream?share=${office.shareToken}`)).body!.getReader();
+    const guest = (await office.app.request(`${base}/stream`)).body!.getReader();
+    const embed = (
+      await office.app.request(`${base}/stream?view=embed&share=${office.shareToken}`, {
+        headers: { cookie },
+      })
+    ).body!.getReader();
+    const shared = (
+      await office.app.request(`${base}/stream?share=${office.shareToken}`)
+    ).body!.getReader();
     try {
-      await guest.read(); await shared.read(); await embed.read();
-      const page=await office.app.request('/embed/test-office');
-      expect(page.headers.get('cache-control')).toContain('no-store');
+      await guest.read();
+      await shared.read();
+      await embed.read();
+      const page = await office.app.request("/embed/test-office");
+      expect(page.headers.get("cache-control")).toContain("no-store");
       // A reverse proxy may add X-Frame-Options; frame-ancestors is what decides a public embed.
-      expect(page.headers.get('content-security-policy')).toBe('frame-ancestors *');
-      expect((await office.app.request('/')).headers.get('content-security-policy')).toBe("frame-ancestors 'self'");
-      const html=await page.text(); expect(html).toContain('/embed.js'); expect(html).not.toContain('/app.js');
+      expect(page.headers.get("content-security-policy")).toBe("frame-ancestors *");
+      expect((await office.app.request("/")).headers.get("content-security-policy")).toBe(
+        "frame-ancestors 'self'",
+      );
+      const html = await page.text();
+      expect(html).toContain("/embed.js");
+      expect(html).not.toContain("/app.js");
       expect((await toggle(false)).status).toBe(200);
-      office.live.bus.publish({event:'roster',data:{org_id:office.orgId,fixture:'post-disable'}});
-      expect(new TextDecoder().decode((await guest.read()).value)).toContain('access-revoked');
+      office.live.bus.publish({
+        event: "roster",
+        data: { org_id: office.orgId, fixture: "post-disable" },
+      });
+      expect(new TextDecoder().decode((await guest.read()).value)).toContain("access-revoked");
       expect((await guest.read()).done).toBe(true);
-      expect(new TextDecoder().decode((await embed.read()).value)).toContain('access-revoked');
+      expect(new TextDecoder().decode((await embed.read()).value)).toContain("access-revoked");
       expect((await embed.read()).done).toBe(true);
-      expect(new TextDecoder().decode((await shared.read()).value)).toContain('post-disable');
+      expect(new TextDecoder().decode((await shared.read()).value)).toContain("post-disable");
       expect((await office.app.request(`${base}/snapshot`)).status).toBe(401);
       expect((await office.app.request(`${base}/stream`)).status).toBe(401);
-      expect((await office.app.request(`${base}/snapshot?share=${office.shareToken}`)).status).toBe(200);
-    } finally { await guest.cancel(); await shared.cancel(); await embed.cancel(); }
+      expect((await office.app.request(`${base}/snapshot?share=${office.shareToken}`)).status).toBe(
+        200,
+      );
+    } finally {
+      await guest.cancel();
+      await shared.cancel();
+      await embed.cancel();
+    }
   });
 
   test("an unknown slug is a 404, not a 401", async () => {
@@ -459,9 +490,18 @@ describe("office view access", () => {
   });
 });
 
-test("even an Owner cannot register a permanent agent",async()=>{
-  const office=await officeWithOwner();const cookie=cookieOf(await signIn(office));
-  expect((await office.app.request('/api/v1/offices/test-office/agents',{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify({name:'fixed'})})).status).toBe(404);
+test("even an Owner cannot register a permanent agent", async () => {
+  const office = await officeWithOwner();
+  const cookie = cookieOf(await signIn(office));
+  expect(
+    (
+      await office.app.request("/api/v1/offices/test-office/agents", {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ name: "fixed" }),
+      })
+    ).status,
+  ).toBe(404);
 });
 
 describe("routes", () => {
@@ -480,5 +520,37 @@ describe("routes", () => {
     const res = await office.app.request("/api/v1/offices/test-office/nope");
     expect(res.status).toBe(404);
     expect(res.headers.get("content-type")).toContain("application/json");
+  });
+
+  test("share links can be listed and revoked by owner/admin", async () => {
+    const office = await officeWithOwner();
+    const cookie = cookieOf(await signIn(office));
+    const created = await office.app.request("/api/v1/offices/test-office/share", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ label: "Temp review", days: 7 }),
+    });
+    expect(created.status).toBe(201);
+    const { id, token } = (await created.json()) as { id: string; token: string };
+
+    const listed = await office.app.request("/api/v1/offices/test-office/share", {
+      headers: { cookie },
+    });
+    expect(listed.status).toBe(200);
+    const links = ((await listed.json()) as { links: { id: string; label: string }[] }).links;
+    expect(links.some((l) => l.id === id && l.label === "Temp review")).toBe(true);
+
+    expect(
+      (await office.app.request(`/api/v1/offices/test-office/snapshot?share=${token}`)).status,
+    ).toBe(200);
+
+    const revoked = await office.app.request(`/api/v1/offices/test-office/share/${id}`, {
+      method: "DELETE",
+      headers: { cookie },
+    });
+    expect(revoked.status).toBe(204);
+    expect(
+      (await office.app.request(`/api/v1/offices/test-office/snapshot?share=${token}`)).status,
+    ).toBe(401);
   });
 });

@@ -3,7 +3,12 @@ import { bodyLimit } from "hono/body-limit";
 import type { Db } from "../lib/db";
 import { fail, isPlainObject, text } from "../lib/http";
 import { officeDisplayName, officeNameError } from "../lib/officeName";
-import { hashPassword, verifyPassword } from "../lib/passwords";
+import {
+  dummyPasswordHash,
+  hashPasswordAsync,
+  MAX_PASSWORD_LENGTH,
+  verifyPasswordAsync,
+} from "../lib/passwords";
 import {
   clearSessionCookie,
   createSession,
@@ -27,11 +32,24 @@ const attempts = new Map<string, Attempt>();
 const FREE_ATTEMPTS = 5;
 const BASE_DELAY_MS = 1000;
 const MAX_DELAY_MS = 5 * 60_000;
+const MAX_ATTEMPT_ENTRIES = 10_000;
 
-function throttleKey(c: Context, email: string): string {
+function throttleKey(c: Context, email: string, trustProxy: boolean): string {
+  if (!trustProxy) return `local:${email}`;
   const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
   const address = forwarded || c.req.header("cf-connecting-ip") || "local";
   return `${address}:${email}`;
+}
+
+function pruneAttempts(now: number): void {
+  for (const [k, attempt] of attempts) {
+    if (attempt.nextAt < now - MAX_DELAY_MS) attempts.delete(k);
+  }
+  while (attempts.size >= MAX_ATTEMPT_ENTRIES) {
+    const first = attempts.keys().next().value;
+    if (first === undefined) break;
+    attempts.delete(first);
+  }
 }
 
 function waitFor(key: string): number {
@@ -41,13 +59,15 @@ function waitFor(key: string): number {
 }
 
 function recordFailure(key: string): void {
+  const now = Date.now();
+  if (attempts.size >= MAX_ATTEMPT_ENTRIES) pruneAttempts(now);
   const attempt = attempts.get(key) ?? { failures: 0, nextAt: 0 };
   attempt.failures += 1;
 
   // The fifth failure arms a wait, so the sixth attempt is the first one refused.
   if (attempt.failures >= FREE_ATTEMPTS) {
     const delay = Math.min(BASE_DELAY_MS * 2 ** (attempt.failures - FREE_ATTEMPTS), MAX_DELAY_MS);
-    attempt.nextAt = Date.now() + delay;
+    attempt.nextAt = now + delay;
   }
   attempts.set(key, attempt);
 }
@@ -60,6 +80,7 @@ export interface AuthContext {
   db: Db;
   sessionTtlMs: number;
   secureCookies: boolean;
+  trustProxy?: boolean;
   allowRegistration: boolean;
 }
 
@@ -79,6 +100,7 @@ interface NewAccount {
   officeName: unknown;
   slug?: string;
   role?: string;
+  requireEmpty?: boolean;
 }
 
 type AccountResult =
@@ -90,7 +112,7 @@ type AccountResult =
       displayName: string;
       officeName: string;
     }
-  | { ok: false; status: 400 | 409; message: string };
+  | { ok: false; status: 400 | 403 | 409; message: string };
 
 function orgOf(db: Db, orgId: string): { slug: string; name: string } | null {
   return (
@@ -116,12 +138,16 @@ export function memberCount(db: Db): number {
 }
 
 /** Create an office together with its first member. Used by setup and by self registration. */
-function createAccount(db: Db, input: NewAccount): AccountResult {
+async function createAccount(db: Db, input: NewAccount): Promise<AccountResult> {
   if (!input.email.includes("@")) {
     return { ok: false, status: 400, message: "a valid email is required" };
   }
-  if (input.password.length < 10) {
-    return { ok: false, status: 400, message: "password must be at least 10 characters" };
+  if (input.password.length < 10 || input.password.length > MAX_PASSWORD_LENGTH) {
+    return {
+      ok: false,
+      status: 400,
+      message: `password must be between 10 and ${MAX_PASSWORD_LENGTH} characters`,
+    };
   }
   const officeName = officeDisplayName(input.officeName);
   if (!officeName) return { ok: false, status: 400, message: officeNameError };
@@ -129,25 +155,36 @@ function createAccount(db: Db, input: NewAccount): AccountResult {
     return { ok: false, status: 400, message: "name and office are required" };
   }
 
-  // One email, one account. A users table split is a later migration.
-  if (db.prepare("SELECT id FROM members WHERE email = ?").get(input.email)) {
-    return { ok: false, status: 409, message: "that email already has an account" };
-  }
-
+  const passwordHash = await hashPasswordAsync(input.password);
   const now = new Date().toISOString();
   const orgId = uuidv7();
   const memberId = uuidv7();
 
-  let slug = input.slug ? slugify(input.slug) : slugify(officeName);
-  if (db.prepare("SELECT id FROM organizations WHERE slug = ?").get(slug)) {
-    slug = `${slug}-${slugify(input.email.split("@")[0] ?? "office")}`.slice(0, 60);
-  }
-  if (db.prepare("SELECT id FROM organizations WHERE slug = ?").get(slug)) {
-    return { ok: false, status: 409, message: "that office name is taken, try another" };
-  }
-
-  db.exec("BEGIN");
+  db.exec("BEGIN IMMEDIATE");
   try {
+    if (input.requireEmpty && memberCount(db) > 0) {
+      db.exec("ROLLBACK");
+      return {
+        ok: false,
+        status: 403,
+        message: "this instance already has an account. sign in instead.",
+      };
+    }
+    // One email, one account. A users table split is a later migration.
+    if (db.prepare("SELECT id FROM members WHERE email = ?").get(input.email)) {
+      db.exec("ROLLBACK");
+      return { ok: false, status: 409, message: "that email already has an account" };
+    }
+
+    let slug = input.slug ? slugify(input.slug) : slugify(officeName);
+    if (db.prepare("SELECT id FROM organizations WHERE slug = ?").get(slug)) {
+      slug = `${slug}-${slugify(input.email.split("@")[0] ?? "office")}`.slice(0, 60);
+    }
+    if (db.prepare("SELECT id FROM organizations WHERE slug = ?").get(slug)) {
+      db.exec("ROLLBACK");
+      return { ok: false, status: 409, message: "that office name is taken, try another" };
+    }
+
     db.prepare("INSERT INTO organizations (id, name, slug, created_at) VALUES (?,?,?,?)").run(
       orgId,
       officeName,
@@ -163,23 +200,23 @@ function createAccount(db: Db, input: NewAccount): AccountResult {
       input.email,
       input.displayName,
       input.role ?? "owner",
-      hashPassword(input.password),
+      passwordHash,
       now,
     );
     db.exec("COMMIT");
+    return { ok: true, orgId, memberId, slug, displayName: input.displayName, officeName };
   } catch (error) {
     db.exec("ROLLBACK");
     console.error("could not create the account", error);
     return { ok: false, status: 409, message: "could not create the account" };
   }
-
-  return { ok: true, orgId, memberId, slug, displayName: input.displayName, officeName };
 }
 
 export function authRoutes({
   db,
   sessionTtlMs,
   secureCookies,
+  trustProxy = false,
   allowRegistration,
 }: AuthContext): Hono {
   const app = new Hono();
@@ -220,7 +257,7 @@ export function authRoutes({
         )
         .get<MemberRow>(email);
 
-      const key = throttleKey(c, email);
+      const key = throttleKey(c, email, trustProxy);
       const wait = waitFor(key);
       if (wait > 0) {
         c.header("retry-after", String(Math.ceil(wait / 1000)));
@@ -232,9 +269,12 @@ export function authRoutes({
         );
       }
 
-      // Same answer for unknown email and wrong password, so the endpoint cannot be used to
-      // enumerate accounts.
-      if (!member || !verifyPassword(password, member.password_hash)) {
+      // Verify against a dummy hash when email is unknown to equalize response timing.
+      const passwordOk = await verifyPasswordAsync(
+        password,
+        member?.password_hash ?? dummyPasswordHash(),
+      );
+      if (!member || !passwordOk) {
         recordFailure(key);
         return fail(c, 401, "unauthorized", "email or password is wrong");
       }
@@ -247,7 +287,7 @@ export function authRoutes({
   app.post("/auth/logout", (c) => {
     const session = sessionFromRequest(c, db);
     if (session) revokeSession(db, session.sessionId);
-    clearSessionCookie(c);
+    clearSessionCookie(c, secureCookies);
     return c.json({ ok: true });
   });
 
@@ -268,88 +308,111 @@ export function authRoutes({
    * First run bootstrap. Allowed only while the instance has no members at all, which makes it a
    * one shot: after the first admin exists this endpoint is permanently closed.
    */
-  app.post("/setup", async (c) => {
-    if (memberCount(db) > 0) {
-      return fail(c, 403, "forbidden", "this instance already has an account. sign in instead.");
-    }
+  app.post(
+    "/setup",
+    bodyLimit({
+      maxSize: 4096,
+      onError: (c) => fail(c, 413, "payload_too_large", "setup body exceeds 4 KB"),
+    }),
+    async (c) => {
+      if (memberCount(db) > 0) {
+        return fail(c, 403, "forbidden", "this instance already has an account. sign in instead.");
+      }
 
-    const body: unknown = await c.req.json().catch(() => null);
-    if (!isPlainObject(body)) return fail(c, 400, "validation_failed", "body must be JSON");
+      const body: unknown = await c.req.json().catch(() => null);
+      if (!isPlainObject(body)) return fail(c, 400, "validation_failed", "body must be JSON");
 
-    const created = createAccount(db, {
-      email: text(body.email, 200)?.toLowerCase() ?? "",
-      password: typeof body.password === "string" ? body.password : "",
-      displayName: text(body.name, 80) ?? "",
-      officeName: body.office,
-      role: "owner",
-    });
+      const created = await createAccount(db, {
+        email: text(body.email, 200)?.toLowerCase() ?? "",
+        password: typeof body.password === "string" ? body.password : "",
+        displayName: text(body.name, 80) ?? "",
+        officeName: body.office,
+        role: "owner",
+        requireEmpty: true,
+      });
 
-    if (!created.ok) {
-      return fail(
-        c,
-        created.status,
-        created.status === 409 ? "conflict" : "validation_failed",
-        created.message,
-      );
-    }
+      if (!created.ok) {
+        return fail(
+          c,
+          created.status,
+          created.status === 403
+            ? "forbidden"
+            : created.status === 409
+              ? "conflict"
+              : "validation_failed",
+          created.message,
+        );
+      }
 
-    const token = createSession(db, created.memberId, created.orgId, sessionTtlMs);
-    setSessionCookie(c, token, sessionTtlMs, secureCookies);
+      const token = createSession(db, created.memberId, created.orgId, sessionTtlMs);
+      setSessionCookie(c, token, sessionTtlMs, secureCookies);
 
-    return c.json(
-      {
-        member: {
-          email: text(body.email, 200)?.toLowerCase(),
-          display_name: created.displayName,
-          role: "owner",
+      return c.json(
+        {
+          member: {
+            email: text(body.email, 200)?.toLowerCase(),
+            display_name: created.displayName,
+            role: "owner",
+          },
+          office: { slug: created.slug, name: created.officeName },
         },
-        office: { slug: created.slug, name: created.officeName },
-      },
-      201,
-    );
-  });
+        201,
+      );
+    },
+  );
 
   /** Registration is off by default. Setup above is the only always available way in. */
-  app.post("/auth/register", async (c) => {
-    if (!allowRegistration) {
-      return fail(c, 403, "forbidden", "registration is disabled on this instance");
-    }
+  app.post(
+    "/auth/register",
+    bodyLimit({
+      maxSize: 4096,
+      onError: (c) => fail(c, 413, "payload_too_large", "registration body exceeds 4 KB"),
+    }),
+    async (c) => {
+      if (!allowRegistration) {
+        return fail(c, 403, "forbidden", "registration is disabled on this instance");
+      }
 
-    const body: unknown = await c.req.json().catch(() => null);
-    if (!isPlainObject(body)) return fail(c, 400, "validation_failed", "body must be JSON");
+      const body: unknown = await c.req.json().catch(() => null);
+      if (!isPlainObject(body)) return fail(c, 400, "validation_failed", "body must be JSON");
 
-    const created = createAccount(db, {
-      email: text(body.email, 200)?.toLowerCase() ?? "",
-      password: typeof body.password === "string" ? body.password : "",
-      displayName: text(body.name, 80) ?? "",
-      officeName: body.office,
-      role: "owner",
-    });
+      const created = await createAccount(db, {
+        email: text(body.email, 200)?.toLowerCase() ?? "",
+        password: typeof body.password === "string" ? body.password : "",
+        displayName: text(body.name, 80) ?? "",
+        officeName: body.office,
+        role: "owner",
+      });
 
-    if (!created.ok) {
-      return fail(
-        c,
-        created.status,
-        created.status === 409 ? "conflict" : "validation_failed",
-        created.message,
-      );
-    }
+      if (!created.ok) {
+        return fail(
+          c,
+          created.status,
+          created.status === 403
+            ? "forbidden"
+            : created.status === 409
+              ? "conflict"
+              : "validation_failed",
+          created.message,
+        );
+      }
 
-    const token = createSession(db, created.memberId, created.orgId, sessionTtlMs);
-    setSessionCookie(c, token, sessionTtlMs, secureCookies);
+      const token = createSession(db, created.memberId, created.orgId, sessionTtlMs);
+      setSessionCookie(c, token, sessionTtlMs, secureCookies);
 
-    return c.json(
-      {
-        member: {
-          email: text(body.email, 200)?.toLowerCase(),
-          display_name: created.displayName,
-          role: "owner",
+      return c.json(
+        {
+          member: {
+            email: text(body.email, 200)?.toLowerCase(),
+            display_name: created.displayName,
+            role: "owner",
+          },
+          office: { slug: created.slug, name: created.officeName },
         },
-        office: { slug: created.slug, name: created.officeName },
-      },
-      201,
-    );
-  });
+        201,
+      );
+    },
+  );
 
   return app;
 }

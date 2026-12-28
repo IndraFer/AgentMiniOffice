@@ -13,7 +13,13 @@ export const DEFAULT_LEASE_SECONDS = 60;
 // Pickup deadline is independent of the execution lease. A lease does not refresh task age.
 export const PICKUP_TTL_MS = 15 * 60_000;
 export function expirePending(db: Db, now = Date.now()) {
-  return db.prepare(`DELETE FROM tasks WHERE status='pending' AND agent_id IN (SELECT agent_id FROM visit_labels) AND created_at<=? RETURNING id,org_id,agent_id`).all<{id:string;org_id:string;agent_id:string}>(new Date(now-PICKUP_TTL_MS).toISOString());
+  return db
+    .prepare(
+      `DELETE FROM tasks WHERE status='pending' AND agent_id IN (SELECT agent_id FROM visit_labels) AND created_at<=? RETURNING id,org_id,agent_id`,
+    )
+    .all<{ id: string; org_id: string; agent_id: string }>(
+      new Date(now - PICKUP_TTL_MS).toISOString(),
+    );
 }
 export const MAX_RESULT_BYTES = 8 * 1024;
 
@@ -60,10 +66,14 @@ function recordEvent(
   ).run(uuidv7(), orgId, agentId, runId, type, at, JSON.stringify(data));
 }
 
-export function pendingCount(db: Db, agentId: string): number {
+export function pendingCount(db: Db, agentId: string, now = Date.now()): number {
   const row = db
-    .prepare("SELECT count(*) AS n FROM tasks WHERE agent_id = ? AND status = 'pending'")
-    .get<{ n: number }>(agentId);
+    .prepare(
+      `SELECT count(*) AS n FROM tasks
+        WHERE agent_id = ? AND status = 'pending'
+          AND (created_at > ? OR agent_id NOT IN (SELECT agent_id FROM visit_labels))`,
+    )
+    .get<{ n: number }>(agentId, new Date(now - PICKUP_TTL_MS).toISOString());
   return Number(row?.n ?? 0);
 }
 
@@ -75,7 +85,7 @@ export function listInbox(db: Db, agentId: string, limit = 20): TaskRow[] {
         ORDER BY priority DESC, created_at ASC
         LIMIT ?`,
     )
-    .all<TaskRow>(agentId,new Date(Date.now()-PICKUP_TTL_MS).toISOString(), limit);
+    .all<TaskRow>(agentId, new Date(Date.now() - PICKUP_TTL_MS).toISOString(), limit);
 }
 
 interface OfficeTaskRow extends TaskRow {
@@ -146,6 +156,16 @@ export function assignTask(
     .get(agentId, orgId);
   if (!agent) {
     return { failure: { code: "validation_failed", status: 422, message: "unknown agent" } };
+  }
+
+  if (task.agent_id !== agentId && pendingCount(db, agentId, now) >= MAX_PENDING_PER_AGENT) {
+    return {
+      failure: {
+        code: "inbox_full",
+        status: 409,
+        message: `agent already has ${MAX_PENDING_PER_AGENT} pending tasks`,
+      },
+    };
   }
 
   db.prepare("UPDATE tasks SET agent_id = ?, updated_at = ? WHERE id = ?").run(
@@ -222,7 +242,14 @@ export function claimTask(
 
   if (!task) return { failure: { code: "not_found", status: 404, message: "no such task" } };
 
-  if(task.status==='pending' && Date.parse(task.created_at)+PICKUP_TTL_MS<=now && db.prepare('SELECT 1 FROM visit_labels WHERE agent_id=?').get(agentId)) return {failure:{code:'not_found',status:404,message:'task pickup deadline has passed'}};
+  if (
+    task.status === "pending" &&
+    Date.parse(task.created_at) + PICKUP_TTL_MS <= now &&
+    db.prepare("SELECT 1 FROM visit_labels WHERE agent_id=?").get(agentId)
+  )
+    return {
+      failure: { code: "not_found", status: 404, message: "task pickup deadline has passed" },
+    };
   if (task.status === "acked" || task.status === "failed" || task.status === "cancelled") {
     return {
       failure: { code: "conflict", status: 409, message: `task is already ${task.status}` },
@@ -246,16 +273,24 @@ export function claimTask(
 
   const expiresAt = new Date(now + leaseSeconds * 1000).toISOString();
   const at = new Date(now).toISOString();
+  const sameRunRenewal = task.status === "claimed" && task.claimed_by_run === runId && leaseAlive;
 
-  db.prepare(
-    `UPDATE tasks SET status = 'claimed', claimed_by_run = ?, lease_expires_at = ?,
-            claim_count = claim_count + 1, updated_at = ?
-      WHERE id = ?`,
-  ).run(runId, expiresAt, at, taskId);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      `UPDATE tasks SET status = 'claimed', claimed_by_run = ?, lease_expires_at = ?,
+              claim_count = claim_count + ?, updated_at = ?
+        WHERE id = ?`,
+    ).run(runId, expiresAt, sameRunRenewal ? 0 : 1, at, taskId);
 
-  // Only the first claim is a state transition worth a timeline event.
-  if (task.status === "pending") {
-    recordEvent(db, task.org_id, agentId, runId, "task.claimed", { task_id: taskId }, at);
+    // Only the first claim is a state transition worth a timeline event.
+    if (task.status === "pending") {
+      recordEvent(db, task.org_id, agentId, runId, "task.claimed", { task_id: taskId }, at);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 
   const updated = db.prepare("SELECT * FROM tasks WHERE id = ?").get<TaskRow>(taskId);
@@ -279,8 +314,13 @@ export function finishTask(
   if (!task) return { failure: { code: "not_found", status: 404, message: "no such task" } };
 
   // A receipt may be lost after commit. Only its owner can repeat the same outcome.
-  if (task.status === outcome && task.claimed_by_run === runId && task.result === result) return { task };
-  if (task.status !== "claimed" || task.claimed_by_run !== runId || Date.parse(task.lease_expires_at ?? '') <= now) {
+  if (task.status === outcome && task.claimed_by_run === runId && task.result === result)
+    return { task };
+  if (
+    task.status !== "claimed" ||
+    task.claimed_by_run !== runId ||
+    !(Date.parse(task.lease_expires_at ?? "") > now)
+  ) {
     return {
       failure: {
         code: "conflict",
@@ -291,13 +331,20 @@ export function finishTask(
   }
 
   const at = new Date(now).toISOString();
-  db.prepare(
-    `UPDATE tasks SET status = ?, result = ?, lease_expires_at = NULL, updated_at = ?
-      WHERE id = ?`,
-  ).run(outcome, result, at, taskId);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      `UPDATE tasks SET status = ?, result = ?, lease_expires_at = NULL, updated_at = ?
+        WHERE id = ?`,
+    ).run(outcome, result, at, taskId);
 
-  if (outcome === "acked") {
-    recordEvent(db, task.org_id, agentId, runId, "task.acked", { task_id: taskId }, at);
+    if (outcome === "acked") {
+      recordEvent(db, task.org_id, agentId, runId, "task.acked", { task_id: taskId }, at);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 
   const updated = db.prepare("SELECT * FROM tasks WHERE id = ?").get<TaskRow>(taskId);
@@ -332,7 +379,8 @@ export function expireLeases(
       WHERE id = ? AND status = 'claimed'`,
   );
 
-  db.exec("BEGIN");
+  const expiredEvents: ExpiredLease[] = [];
+  db.exec("BEGIN IMMEDIATE");
   try {
     for (const row of rows) {
       update.run(at, row.id);
@@ -345,7 +393,7 @@ export function expireLeases(
         { task_id: row.id },
         at,
       );
-      onExpired?.({ id: row.id, orgId: row.org_id, agentId: row.agent_id });
+      expiredEvents.push({ id: row.id, orgId: row.org_id, agentId: row.agent_id });
     }
     db.exec("COMMIT");
   } catch (error) {
@@ -353,5 +401,6 @@ export function expireLeases(
     throw error;
   }
 
+  for (const lease of expiredEvents) onExpired?.(lease);
   return rows.length;
 }

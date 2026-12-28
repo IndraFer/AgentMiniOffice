@@ -41,23 +41,29 @@ export function streamRoutes({ db, store, live }: StreamContext): Hono {
         const scoped = event.data as { org_id?: string } | null;
         // An unscoped publisher is a bug, not permission to broadcast across offices.
         if (scoped?.org_id !== orgId) return;
-        if (event.event === 'public-view-off') {
+        if (event.event === "public-view-off") {
           if (publicOnly && !closed) {
             closed = true;
-            void stream.writeSSE({event:'access-revoked', data:'{}'}).catch(() => {});
+            void stream.writeSSE({ event: "access-revoked", data: "{}" }).catch(() => {});
           }
           return;
         }
         if (flushing) void send(event.event, event.data);
         else if (pending.length < 200) pending.push(event);
-      });
+      }, orgId);
 
       await send("snapshot", buildSnapshot(db, store, orgId));
+      while (pending.length > 0 && !closed) {
+        for (const event of pending.splice(0)) await send(event.event, event.data);
+      }
       flushing = true;
-      for (const event of pending.splice(0)) await send(event.event, event.data);
 
       const ping = setInterval(() => {
-        if (!closed) void stream.write(": ping\n\n").catch(() => {});
+        if (!closed) {
+          void stream.write(": ping\n\n").catch(() => {
+            closed = true;
+          });
+        }
       }, PING_MS);
 
       const resync = setInterval(() => {
@@ -95,7 +101,7 @@ export function streamRoutes({ db, store, live }: StreamContext): Hono {
         ? fail(c, 404, "not_found", "no office with that slug")
         : fail(c, 401, "unauthorized", "this office is private. sign in or use a share link.");
     }
-    return openStream(c, access.orgId, access.via === 'public');
+    return openStream(c, access.orgId, access.via === "public");
   });
 
   return app;

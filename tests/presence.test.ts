@@ -97,4 +97,18 @@ describe("presence store", () => {
     presence.heartbeat("agent-1", "org-1", { seq: 3 }, 10);
     expect(presence.lastSeq("agent-1")).toBe(5);
   });
+
+  test("online_since resets on offline and records a fresh timestamp on return", () => {
+    const presence = store();
+    presence.heartbeat("agent-1", "org-1", { seq: 1 }, 1_000);
+    expect(presence.view("agent-1")?.online_since).toBe(new Date(1_000).toISOString());
+
+    presence.sweep(100_000);
+    expect(presence.view("agent-1")?.state).toBe("offline");
+    expect(presence.view("agent-1")?.online_since).toBeNull();
+
+    presence.heartbeat("agent-1", "org-1", { seq: 2 }, 200_000);
+    expect(presence.view("agent-1")?.state).toBe("online");
+    expect(presence.view("agent-1")?.online_since).toBe(new Date(200_000).toISOString());
+  });
 });

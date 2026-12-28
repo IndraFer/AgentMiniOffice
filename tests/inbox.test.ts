@@ -99,6 +99,10 @@ describe("claim", () => {
       Date.parse(first.task.lease_expires_at),
     );
     expect(second.task.status).toBe("claimed");
+    const row = office.db
+      .prepare("SELECT claim_count FROM tasks WHERE id = ?")
+      .get<{ claim_count: number }>(taskId);
+    expect(row?.claim_count).toBe(1);
   });
 
   test("claiming an acked task is a conflict", async () => {
@@ -126,10 +130,12 @@ describe("finishing", () => {
     const right = await office.ack(taskId, runId, "shipped");
     expect(right.status).toBe(200);
     expect(((await right.json()) as ClaimBody).task.status).toBe("acked");
-    expect((await office.ack(taskId, runId, 'shipped')).status).toBe(200);
-    expect((await office.ack(taskId, runId, 'another result')).status).toBe(409);
-    expect((await office.fail(taskId, runId, 'shipped')).status).toBe(409);
-    expect((await office.ack(taskId, '019ac1f0-0000-7000-8000-0000000000aa', 'shipped')).status).toBe(409);
+    expect((await office.ack(taskId, runId, "shipped")).status).toBe(200);
+    expect((await office.ack(taskId, runId, "another result")).status).toBe(409);
+    expect((await office.fail(taskId, runId, "shipped")).status).toBe(409);
+    expect(
+      (await office.ack(taskId, "019ac1f0-0000-7000-8000-0000000000aa", "shipped")).status,
+    ).toBe(409);
   });
 
   test("ack records a server origin task.acked event", async () => {
@@ -177,9 +183,11 @@ describe("lease expiry", () => {
     await office.claim(taskId, runId);
 
     // Expired holders cannot finish even before the sweeper returns the task to pending.
-    office.db.prepare('UPDATE tasks SET lease_expires_at=? WHERE id=?').run(new Date(Date.now()-1).toISOString(),taskId);
-    expect((await office.ack(taskId,runId)).status).toBe(409);
-    expect((await office.fail(taskId,runId,'late')).status).toBe(409);
+    office.db
+      .prepare("UPDATE tasks SET lease_expires_at=? WHERE id=?")
+      .run(new Date(Date.now() - 1).toISOString(), taskId);
+    expect((await office.ack(taskId, runId)).status).toBe(409);
+    expect((await office.fail(taskId, runId, "late")).status).toBe(409);
     // Pretend a minute and a half passed.
     const returned = expireLeases(office.db, Date.now() + 90_000);
     expect(returned).toBe(1);
@@ -206,6 +214,15 @@ describe("lease expiry", () => {
     await office.claim(taskId, runId);
 
     expect(expireLeases(office.db)).toBe(0);
+  });
+
+  test("finishTask rejects a claimed task with NULL lease_expires_at", async () => {
+    const office = await createOffice();
+    const taskId = office.addTask("null lease");
+    const runId = await office.startRun(1);
+    await office.claim(taskId, runId);
+    office.db.prepare("UPDATE tasks SET lease_expires_at = NULL WHERE id = ?").run(taskId);
+    expect((await office.ack(taskId, runId, "late")).status).toBe(409);
   });
 });
 

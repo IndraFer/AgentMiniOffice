@@ -92,8 +92,13 @@ export class PresenceStore {
   }
 
   rosterState(agentId: string, createdAt: string, now = Date.now()): PresenceState {
-    if (this.offlineAt(agentId, createdAt) <= now) return 'offline';
-    return presenceState(this.#entries.get(agentId)?.lastSeenMs ?? null, now, this.#opts.onlineMs, this.#opts.staleMs);
+    if (this.offlineAt(agentId, createdAt) <= now) return "offline";
+    return presenceState(
+      this.#entries.get(agentId)?.lastSeenMs ?? null,
+      now,
+      this.#opts.onlineMs,
+      this.#opts.staleMs,
+    );
   }
 
   load(db: Db): void {
@@ -178,7 +183,11 @@ export class PresenceStore {
     if (typeof input.state === "string") entry.heartbeat_state = input.state.slice(0, 40);
 
     // An agent that came back should not be standing in the lobby.
-    if (entry.room === "lobby") entry.room = "desk";
+    if (entry.room === "lobby") {
+      entry.room = "desk";
+      entry.changedAt = now;
+      entry.proposed = null;
+    }
 
     const state = this.#stateOf(entry, now);
     const changed =
@@ -190,7 +199,10 @@ export class PresenceStore {
       // Explicit idle renewals can supersede a newer work event even if the idle string is unchanged.
       entry.heartbeat_state === "idle";
     if (state === "online" && entry.online_since === null) entry.online_since = toIso(now);
-    if (state === "offline") entry.offline_since = toIso(now);
+    if (state === "offline") {
+      entry.offline_since = toIso(now);
+      entry.online_since = null;
+    }
     entry.state = state;
     entry.dirty = true;
     if (changed) this.#notify(entry);
@@ -258,7 +270,10 @@ export class PresenceStore {
       const state = this.#stateOf(entry, now);
       if (state === entry.state) continue;
       if (state === "online" && entry.online_since === null) entry.online_since = toIso(now);
-      if (state === "offline") entry.offline_since = toIso(now);
+      if (state === "offline") {
+        entry.offline_since = toIso(now);
+        entry.online_since = null;
+      }
       entry.state = state;
       entry.dirty = true;
       this.#notify(entry);
@@ -266,7 +281,12 @@ export class PresenceStore {
   }
 
   flush(db: Db): number {
-    let written = 0;
+    const dirtyEntries: Entry[] = [];
+    for (const entry of this.#entries.values()) {
+      if (entry.dirty) dirtyEntries.push(entry);
+    }
+    if (dirtyEntries.length === 0) return 0;
+
     const statement = db.prepare(
       `INSERT INTO agent_presence (
          agent_id, org_id, state, room, room_pending, room_pending_since,
@@ -289,28 +309,34 @@ export class PresenceStore {
     );
 
     const nowIso = toIso(Date.now());
-    for (const entry of this.#entries.values()) {
-      if (!entry.dirty) continue;
-      statement.run(
-        entry.agent_id,
-        entry.org_id,
-        entry.state,
-        entry.room,
-        entry.proposed,
-        entry.proposed === null ? null : toIso(entry.changedAt),
-        entry.task,
-        entry.activity,
-        entry.last_seq,
-        entry.last_seen_at,
-        entry.online_since,
-        entry.offline_since,
-        entry.heartbeat_state,
-        nowIso,
-      );
-      entry.dirty = false;
-      written++;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const entry of dirtyEntries) {
+        statement.run(
+          entry.agent_id,
+          entry.org_id,
+          entry.state,
+          entry.room,
+          entry.proposed,
+          entry.proposed === null ? null : toIso(entry.changedAt),
+          entry.task,
+          entry.activity,
+          entry.last_seq,
+          entry.last_seen_at,
+          entry.online_since,
+          entry.offline_since,
+          entry.heartbeat_state,
+          nowIso,
+        );
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
     }
-    return written;
+
+    for (const entry of dirtyEntries) entry.dirty = false;
+    return dirtyEntries.length;
   }
 
   setLastSeq(agentId: string, orgId: string, seq: number): void {

@@ -5,6 +5,20 @@ project and its Hermes connector follow the [versioning policy](CONTRIBUTING.md#
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-28
+
+### Security
+
+- Switched password hashing and login verification to async `scrypt` with parameter bounds, a 256-character max password limit, and constant-time dummy verification for unknown emails.
+- Bounded the login throttle map, gated proxy IP header trust behind `MINIOFFICE_TRUST_PROXY`, added `bodyLimit` to `/setup` and `/auth/register`, and moved the `/setup` empty-instance check inside `BEGIN IMMEDIATE`.
+- Excluded archived organizations in `readSession` and `verifyShareToken`, added `secure` to `clearSessionCookie`, and added `GET` / `DELETE /api/v1/offices/:slug/share` endpoints for listing and revoking share links.
+
+### Fixed
+
+- Enabled `PRAGMA synchronous = NORMAL` in `openDb`, wrapped `PresenceStore.flush` in `BEGIN IMMEDIATE`, throttled token/session `last_used_at` writes, and reset `online_since` when an agent goes offline.
+- Fixed `finishTask` null-lease expiry bypass, avoided inflating `claim_count` on same-run lease renewals, enforced `MAX_PENDING_PER_AGENT` in `assignTask`, excluded expired visit tasks from `pendingCount`, and fired `expireLeases` notifications after `COMMIT`.
+- Scoped `Broadcaster` listeners per organization, fixed SSE bootstrap pending-drain ordering, closed dead SSE streams on ping write failure, added `Cache-Control: private, no-store` to `/snapshot`, and prioritized active tasks in `buildSnapshot`.
+
 ## [Hermes 0.4.1] - 2026-11-28
 
 ### Fixed
