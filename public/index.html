@@ -69,8 +69,15 @@
 
         <div class="office-layout">
           <div class="office-main">
-            <section class="rooms" id="rooms" aria-label="Rooms"></section>
-            <section id="stageView" class="stage" aria-label="Interactive office floor plan" hidden></section>
+            <div class="stage-frame">
+              <section class="rooms" id="rooms" aria-label="Rooms"></section>
+              <section id="stageView" class="stage" aria-label="Interactive office floor plan" hidden></section>
+              <div id="kanbanSheet" class="sheet-backdrop" hidden>
+                <section class="sheet" role="dialog" aria-modal="false" aria-labelledby="kanbanSheetTitle">
+                  <div id="kanbanSheetBody" class="sheet-inner"></div>
+                </section>
+              </div>
+            </div>
             <section class="project-feed" aria-labelledby="projectHeading">
               <div class="row spread">
                 <h2 id="projectHeading">Project Activity</h2>
@@ -80,8 +87,8 @@
             </section>
           </div>
           <aside class="panel" id="detail" aria-label="Agent detail" aria-live="polite">
-            <div id="detailAgents"></div>
             <section id="officeCommand" class="office-command" aria-label="Quick command" hidden></section>
+            <div id="detailAgents"></div>
           </aside>
         </div>
 
@@ -90,11 +97,6 @@
           <span>REST Contract: docs/CONTRACT.md</span>
         </footer>
       </main>
-      <div id="kanbanSheet" class="sheet-backdrop" hidden>
-        <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="kanbanSheetTitle">
-          <div id="kanbanSheetBody" class="sheet-inner"></div>
-        </section>
-      </div>
     </div>
 
     <!-- Dashboard, auth screens, and first run setup are rendered here. -->

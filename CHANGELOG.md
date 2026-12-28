@@ -5,6 +5,13 @@ project and its Hermes connector follow the [versioning policy](CONTRIBUTING.md#
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-28
+
+### Changed
+
+- Moved the **Quick Command** panel above the agent list inside the office detail rail so it stays immediately reachable when many agents are connected.
+- Scoped the slide-up **Office Dispatch (Kanban)** sheet inside the 3D/2D office stage frame with a frosted surface, `Expand`/`Compact` height toggle, and `Selected agent` filter sync so it feels native to the office while keeping the right rail interactive.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added

@@ -2987,6 +2987,7 @@ function render() {
   if (officeView === "2d") renderRooms(agents.filter((a) => a.presence?.state !== "offline"));
   renderProjects(agents);
   syncOfficeCommandMeta();
+  if (kanbanSheetOpen && kanbanSheetFilterAgent === "selected") renderKanbanSheetBoard();
 
   if (officeView === "3d") pushScene();
 }
@@ -3227,6 +3228,7 @@ let commandUiMounted = false;
 let commandUiRefs = null;
 let officeTasksBadge = null;
 let kanbanSheetOpen = false;
+let kanbanSheetExpanded = false;
 let kanbanSheetMounted = false;
 let kanbanSheetRefs = null;
 let kanbanSheetFilterAgent = "all";
@@ -3445,21 +3447,35 @@ function renderKanbanSheetBoard() {
   const prevFilter = kanbanSheetRefs.filterSelect.value || kanbanSheetFilterAgent;
   kanbanSheetRefs.filterSelect.replaceChildren(
     h("option", { value: "all" }, "All agents"),
+    h("option", { value: "selected" }, "Selected agent"),
     ...allAgents.map((agent) => h("option", { value: agent.id }, agent.name)),
   );
-  if (prevFilter === "all" || allAgents.some((agent) => agent.id === prevFilter)) {
+  if (
+    prevFilter === "all" ||
+    prevFilter === "selected" ||
+    allAgents.some((agent) => agent.id === prevFilter)
+  ) {
     kanbanSheetFilterAgent = prevFilter;
   } else {
     kanbanSheetFilterAgent = "all";
   }
   kanbanSheetRefs.filterSelect.value = kanbanSheetFilterAgent;
 
+  const activeAgent =
+    kanbanSheetFilterAgent === "selected" && expandedAgentId
+      ? (allAgents.find((agent) => agent.id === expandedAgentId) ?? null)
+      : null;
   const filtered =
     kanbanSheetFilterAgent === "all"
       ? commandTasks
-      : commandTasks.filter((task) => task.agent_id === kanbanSheetFilterAgent);
+      : kanbanSheetFilterAgent === "selected"
+        ? activeAgent
+          ? commandTasks.filter((task) => task.agent_id === activeAgent.id)
+          : commandTasks
+        : commandTasks.filter((task) => task.agent_id === kanbanSheetFilterAgent);
 
-  kanbanSheetRefs.status.textContent = `${filtered.length} task${filtered.length === 1 ? "" : "s"} · live`;
+  const scopeLabel = activeAgent ? ` · ${activeAgent.name}` : "";
+  kanbanSheetRefs.status.textContent = `${filtered.length} task${filtered.length === 1 ? "" : "s"}${scopeLabel} · live`;
 
   const board = kanbanSheetRefs.board;
   const expanded = new Set(
@@ -3550,6 +3566,24 @@ function mountKanbanSheet() {
       },
     },
     h("option", { value: "all" }, "All agents"),
+    h("option", { value: "selected" }, "Selected agent"),
+  );
+  const expandBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-quiet btn-sm",
+      "aria-pressed": "false",
+      onclick: () => {
+        kanbanSheetExpanded = !kanbanSheetExpanded;
+        nodes.kanbanSheet
+          ?.querySelector(".sheet")
+          ?.classList.toggle("sheet-expanded", kanbanSheetExpanded);
+        expandBtn.textContent = kanbanSheetExpanded ? "Compact" : "Expand";
+        expandBtn.setAttribute("aria-pressed", String(kanbanSheetExpanded));
+      },
+    },
+    "Expand",
   );
   const refreshBtn = h(
     "button",
@@ -3565,7 +3599,7 @@ function mountKanbanSheet() {
     {
       type: "button",
       class: "btn btn-ghost btn-sm",
-      "aria-label": "Close Task Board",
+      "aria-label": "Close Office Dispatch",
       onclick: () => closeKanbanSheet(),
     },
     icon("x", 15),
@@ -3646,8 +3680,8 @@ function mountKanbanSheet() {
     h(
       "div",
       { class: "sheet-head" },
-      h("div", { class: "row" }, h("h2", { id: "kanbanSheetTitle" }, "Task Board"), status),
-      h("div", { class: "sheet-controls" }, filterSelect, refreshBtn, closeBtn),
+      h("div", { class: "row" }, h("h2", { id: "kanbanSheetTitle" }, "Office Dispatch"), status),
+      h("div", { class: "sheet-controls" }, filterSelect, expandBtn, refreshBtn, closeBtn),
     ),
     composerSlot,
     board,
@@ -3664,7 +3698,6 @@ function openKanbanSheet() {
   kanbanSheetReturnFocus = document.activeElement;
   kanbanSheetOpen = true;
   nodes.kanbanSheet.hidden = false;
-  document.body.classList.add("sheet-open");
   renderKanbanSheetBoard();
   void loadOfficeCommandData();
   kanbanSheetRefs?.closeBtn.focus({ preventScroll: true });
@@ -3674,7 +3707,6 @@ function closeKanbanSheet() {
   if (!kanbanSheetOpen || !nodes.kanbanSheet) return;
   kanbanSheetOpen = false;
   nodes.kanbanSheet.hidden = true;
-  document.body.classList.remove("sheet-open");
   if (kanbanSheetReturnFocus && typeof kanbanSheetReturnFocus.focus === "function") {
     kanbanSheetReturnFocus.focus({ preventScroll: true });
   }
